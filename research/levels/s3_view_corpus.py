@@ -61,7 +61,7 @@ class ArenaCorpus:
         x0, r0 = int(self.x_off[table_id]), int(self.row_off[table_id])
         return {"X": self._x[x0:x0 + n * p].reshape(n, p), "y": self._y[r0:r0 + n], "dup": self._dup[r0:r0 + n],
                 "task": rec["task"], "n_classes": int(rec["n_classes"]), "dataset_hash": rec["dataset_hash"],
-                "family_id": rec["family_stem"]}
+                "family_id": rec["family_stem"], "canonical_sha256": rec["canonical_sha256"]}
 
 
 class MemoryCorpus:

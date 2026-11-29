@@ -61,3 +61,114 @@ def test_resume_start_counts_accumulated_micro_batches():
     # 250 optimizer steps of 4 micro-batches used feed steps 1..1000
     assert feed_start_step(250, 4) == 1001
     assert feed_start_step(250, None) == 251
+
+
+def test_refused_slot_does_not_consume_neighbor():
+    feed = FactoryFeed.__new__(FactoryFeed)
+    feed._step, feed._slots = 1, {0: "forced_failure", 1: {}}
+    with pytest.raises(ef.FactoryError, match="feed_slot_refused"):
+        feed(1, 0)
+
+
+def test_real_slot_quota_and_exhaustion():
+    from research.levels.tests.s3_view_fixtures import make_corpus, make_sampler
+    from research.levels.s3_counter_sampler import SamplerError
+
+    corpus = make_corpus()
+    sampler = make_sampler(corpus, batch_size=4, all_real=True, quotas=(2, 1, 1, 0, 0),
+                           multilabel_view_prob=0, max_attempts=1)
+    plan = sampler.plan_step(9, 1)
+    assert [s.task for s in plan] == ["regression", "regression", "binary", "multiclass"]
+    assert all(s.kind == "real" for s in plan)
+    with pytest.raises(SamplerError, match="exhausted"):
+        sampler.retry(9, plan[0])
+    with pytest.raises(SamplerError, match="infeasible"):
+        make_sampler(corpus, batch_size=4, all_real=True, quotas=(1, 1, 1, 0, 1))
+
+
+def test_consumed_uniqueness_and_restore():
+    from research.levels.s3_v8_run_state import EpisodeLedger, membership_digest
+
+    digest = membership_digest([1, 2], [3])
+    assert digest == membership_digest([2, 1], [3]) != membership_digest([3], [1, 2])
+    ep = dict(table_digest="a"*64, view_seed=7, split_sig="0"*16,
+              membership_digest=digest, task="binary", family_stem="fixture", kind="real")
+    ledger = EpisodeLedger("pinned")
+    ledger.consume(ep)
+    for changes in ({}, {"view_seed": 8}, {"view_seed": 8, "split_sig": "1"*16},
+                    {"membership_digest": "e"*64, "split_sig": "1"*16}):
+        resumed = EpisodeLedger("pinned")
+        resumed.restore(ledger.snapshot(), 1)
+        with pytest.raises(ValueError, match="repeats"):
+            resumed.consume(dict(ep, **changes))
+    with pytest.raises(ValueError, match="identity or cursor"):
+        EpisodeLedger("changed").restore(ledger.snapshot(), 1)
+
+
+def test_atomic_pair_interruption_and_readonly_milestone(tmp_path):
+    from research.levels.s3_v8_run_state import rolling_pair
+
+    def write(step, fail=False):
+        with rolling_pair(tmp_path, step) as slot:
+            (slot / "latest.pt").write_bytes(str(step).encode())
+            if fail:
+                raise RuntimeError("injected")
+            (slot / "latest_ema.safetensors").write_bytes(str(step).encode())
+    write(2000)
+    with pytest.raises(RuntimeError, match="injected"):
+        write(2001, True)
+    for name in ("latest.pt", "latest_ema.safetensors"):
+        assert (tmp_path / name).read_bytes() == b"2000"
+    write(2001)
+    milestone, = (tmp_path / "milestones").glob("k2000-*.safetensors")
+    assert milestone.read_bytes() == b"2000" and milestone.stat().st_mode & 0o222 == 0
+    assert (tmp_path / "latest_ema.safetensors").read_bytes() == b"2001"
+
+
+def test_missing_resume_fails(tmp_path):
+    args = tr.parse_args(["--out-dir", str(tmp_path), "--resume"])
+    with pytest.raises(FileNotFoundError, match="latest.pt"):
+        tr.train_v8(args)
+
+
+def test_crash_before_checkpoint_switch_replays_exact_updates(tmp_path, monkeypatch):
+    from research.levels import s3_v8_run_state as state
+    from research.levels.s3_v8_priors import sample_v8_prior_episode
+
+    def provider(step, slot):
+        ep = sample_v8_prior_episode(np.random.default_rng(step), n_fit=48, n_qry=32)
+        ep.update(kind="real", table_digest="b"*64, view_seed=step,
+                  split_sig=f"{step:016x}", membership_digest=f"{step:064x}",
+                  task="regression", family_stem="fixture")
+        return ep
+
+    def run(root, *flags):
+        args = tr.parse_args(["--out-dir", str(root), "--steps", "3", "--episodes-per-step", "1",
+                              "--grad-accum-steps", "2", "--save-every", "1", "--n-syn", "32",
+                              "--d-model", "32", "--n-enc-layers", "1", "--n-dec-layers", "1",
+                              "--torch-threads", "1", *flags])
+        return tr.train_v8(args, provider, state.EpisodeLedger("fixture"))
+
+    clean, crash = tmp_path / "clean", tmp_path / "crash"
+    run(clean)
+    run(crash, "--stop-at-step", "1")
+    replace = state.os.replace
+
+    def interrupt(src, dst):
+        if dst == crash / ".v4-current":
+            raise RuntimeError("simulated power loss")
+        return replace(src, dst)
+
+    with monkeypatch.context() as m:
+        m.setattr(state.os, "replace", interrupt)
+        with pytest.raises(RuntimeError, match="simulated power loss"):
+            run(crash, "--resume")
+    assert torch.load(crash / "latest.pt", weights_only=False)["step"] == 1
+    run(crash, "--resume")
+    a, b = (torch.load(d / "latest.pt", weights_only=False) for d in (clean, crash))
+    for name in a["model"]:
+        assert torch.equal(a["model"][name], b["model"][name])
+        assert torch.equal(a["emas"]["0.999"][name], b["emas"]["0.999"][name])
+    assert a["counters"] == b["counters"] and b["counters"]["optimizer_steps"] == 3
+    assert a["episode_ledger"]["records"] == b["episode_ledger"]["records"]
+    assert b["episode_ledger"]["cursor"] == 6

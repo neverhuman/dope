@@ -26,6 +26,7 @@ from research.levels.s3_v8_trainer_io import (
     _episode_to_tensors, _export_state_dict_safetensors, _update_ema, build_valley_soup,
     check_cuda_exclusive_guard, consume_episode_tensors, parse_args, save_full_checkpoint,
 )
+from research.levels.s3_v8_run_state import MILESTONES, EpisodeLedger, persist_training_state, restore_consumed
 from research.levels.v8_packet import DEC_CODE_DIM
 from research.levels.v8_single_encoding import SingleEncV8
 
@@ -35,7 +36,8 @@ __all__ = [
 ]
 
 
-def train_v8(args: argparse.Namespace, episode_provider: Any | None = None) -> dict[str, Any]:
+def train_v8(args: argparse.Namespace, episode_provider: Any | None = None,
+             ledger: EpisodeLedger | None = None) -> dict[str, Any]:
     """Run resumable SingleEncV8 training loop (CPU or CUDA GPU, optional DiLoCo + C6 episode provider)."""
     torch_threads = int(getattr(args, "torch_threads", 0) or 0)
     if torch_threads > 0:
@@ -146,8 +148,16 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None) -> d
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     ckpt_path = out_dir / "latest.pt"
-    if args.resume and ckpt_path.is_file():
+    if ledger is None and ckpt_path.is_symlink():
+        raise ValueError("rolling checkpoint requires all-real feed")
+    if args.resume and not ckpt_path.is_file():
+        raise FileNotFoundError("resume requires latest.pt")
+    if args.resume:
         ck = torch.load(ckpt_path, map_location=device, weights_only=False)
+        if ("episode_ledger" in ck) != (ledger is not None):
+            raise ValueError("resume ledger policy mismatch")
+        if ledger is not None:
+            restore_consumed(ledger, ck, out_dir, args.grad_accum_steps * args.episodes_per_step)
         saved_flags = ck.get("run_flags")
         if isinstance(saved_flags, dict):
             for fk, fv in run_flags.items():
@@ -220,6 +230,13 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None) -> d
 
     stop_at = int(getattr(args, "stop_at_step", 0) or 0)
     end_step = min(args.steps, stop_at) if stop_at > 0 else args.steps
+    def _persist_latest(cur_step: int) -> None:
+        counters = dict(optimizer_steps=optimizer_steps, skipped_nonfinite_steps=skipped_nonfinite_steps,
+                        non_finite_streak=non_finite_streak)
+        persist_training_state(out_dir, cur_step, model, optimizer, scheduler, emas, np_rng, device,
+                               cfg, run_flags, counters, ledger, export_dtype, dec_cap, no_delta_w)
+
+    saved_step = start_step
     for step in range(start_step + 1, end_step + 1):
         if args.max_wall_s > 0 and (time.monotonic() - t0) >= args.max_wall_s:
             break
@@ -232,6 +249,14 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None) -> d
         step_loss_sum = 0.0
         total_eps = 0
 
+        checked = {}
+        if ledger is not None:
+            for ga in range(grad_accum):
+                feed_step = (step - 1) * grad_accum + ga + 1
+                for slot in range(args.episodes_per_step):
+                    ep = episode_provider(feed_step, slot)
+                    ledger.consume(ep)
+                    checked[feed_step, slot] = ep
         for ga in range(grad_accum):
             feed_step = (step - 1) * grad_accum + ga + 1
             ep_losses: list[torch.Tensor] = []
@@ -240,7 +265,7 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None) -> d
                     prior_mix_prob > 0.0 and np_rng.random() < prior_mix_prob
                 )
                 if not use_prior:
-                    ep = episode_provider(feed_step, b_i)
+                    ep = checked.pop((feed_step, b_i)) if ledger is not None else episode_provider(feed_step, b_i)
                 elif args.contrastive_prob > 0.0 and b_i == 0 and np_rng.random() < args.contrastive_prob:
                     ep, _ = sample_contrastive_xor_pair(np_rng, n_fit=args.n_fit, n_qry=args.n_qry)
                 else:
@@ -355,23 +380,6 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None) -> d
             else:
                 (micro_loss / float(grad_accum)).backward()
 
-        def _persist_latest(cur_step: int) -> None:
-            rng_payload: dict[str, Any] = {
-                "torch": torch.get_rng_state(),
-                "numpy": np_rng.bit_generator.state,
-            }
-            if device.type == "cuda":
-                rng_payload["cuda"] = torch.cuda.get_rng_state(device=device)
-            save_full_checkpoint(
-                ckpt_path, model, optimizer, scheduler, emas, cur_step, rng_payload, cfg,
-                run_flags=run_flags,
-                counters={
-                    "optimizer_steps": optimizer_steps,
-                    "skipped_nonfinite_steps": skipped_nonfinite_steps,
-                    "non_finite_streak": non_finite_streak,
-                },
-            )
-
         grad_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item())
         if not math.isfinite(grad_norm) or not math.isfinite(step_loss_sum):
             optimizer.zero_grad(set_to_none=True)
@@ -393,7 +401,7 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None) -> d
             metrics_last = rec_skip
             with log_path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec_skip) + "\n")
-            if non_finite_streak >= 5:
+            if ledger is not None or non_finite_streak >= 5:
                 raise FloatingPointError(f"non-finite loss/grad at step {step}: loss={step_loss_sum} grad={grad_norm}")
             if args.save_every > 0 and (step % args.save_every == 0 or step == end_step):
                 _persist_latest(step)
@@ -448,8 +456,10 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None) -> d
         with log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
 
-        if args.save_every > 0 and (step % args.save_every == 0 or step == end_step):
+        milestone = ledger is not None and step in MILESTONES
+        if milestone or (args.save_every > 0 and (step % args.save_every == 0 or step == end_step)):
             _persist_latest(step)
+            saved_step = step
         if ckpt_every > 0 and (step % ckpt_every == 0):
             ckpt_dir = out_dir / "checkpoints"
             ckpt_dir.mkdir(parents=True, exist_ok=True)
@@ -458,16 +468,21 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None) -> d
                 dtype=export_dtype, decoder_capability=dec_cap, assert_zero_delta_w=no_delta_w,
             )
 
-    st_path = model.export_v8_safetensors(
-        out_dir / "model_v8.safetensors",
-        dtype=export_dtype,
-        decoder_capability=dec_cap,
-        assert_zero_delta_w=no_delta_w,
-    )
-    _export_state_dict_safetensors(
-        cfg, emas["0.999"], out_dir / "model_v8_ema.safetensors",
-        dtype=export_dtype, decoder_capability=dec_cap, assert_zero_delta_w=no_delta_w,
-    )
+    if ledger is not None:
+        if steps_done and saved_step != metrics_last["step"]:
+            _persist_latest(metrics_last["step"])
+        st_path = out_dir / "latest_ema.safetensors"
+    else:
+        st_path = model.export_v8_safetensors(
+            out_dir / "model_v8.safetensors",
+            dtype=export_dtype,
+            decoder_capability=dec_cap,
+            assert_zero_delta_w=no_delta_w,
+        )
+        _export_state_dict_safetensors(
+            cfg, emas["0.999"], out_dir / "model_v8_ema.safetensors",
+            dtype=export_dtype, decoder_capability=dec_cap, assert_zero_delta_w=no_delta_w,
+        )
     return {
         "steps_done": steps_done,
         "optimizer_steps": optimizer_steps,

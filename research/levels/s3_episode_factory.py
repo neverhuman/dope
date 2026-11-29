@@ -116,6 +116,11 @@ def _producer(ring_name: str, k: int, spec: FactorySpec, cpu: int | None, end_un
                 t1 = clock()
                 where = "stage"
                 out = stage(episode, **spec.stage_kwargs) if stage is not None else episode
+                if getattr(getattr(sampler, "cfg", None), "all_real", False):
+                    from .s3_v8_run_state import membership_digest
+                    out.update(table_digest=corpus.table(used.table_id)["canonical_sha256"],
+                               view_seed=used.view_seed,
+                               membership_digest=membership_digest(episode["fit_rows"], episode["qry_rows"]))
                 stage_ns = clock() - t1
                 payload = pickle.dumps({"step": step, "slot": slot, "attempt": int(used.attempt),
                                         "retry_reasons": reasons, "episode": out}, protocol=5)

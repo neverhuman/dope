@@ -328,6 +328,7 @@ def save_full_checkpoint(
     config: dict[str, Any],
     run_flags: dict[str, Any] | None = None,
     counters: dict[str, int] | None = None,
+    episode_ledger: dict | None = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".part")
@@ -344,6 +345,8 @@ def save_full_checkpoint(
         payload["run_flags"] = dict(run_flags)
     if counters is not None:
         payload["counters"] = {k: int(v) for k, v in counters.items()}
+    if episode_ledger is not None:
+        payload["episode_ledger"] = episode_ledger
     torch.save(payload, tmp)
     os.replace(tmp, path)
 
