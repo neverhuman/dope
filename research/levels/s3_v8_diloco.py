@@ -148,6 +148,8 @@ class DiLoCoReplica:
             self.post_seq = int(state.get("post_seq", 0))
             self.unresolved = [int(x) for x in state.get("unresolved", [])]
             self.mark_step = int(state.get("mark_step", step))
+            if isinstance(state.get("last"), dict):
+                self.last = dict(state["last"])
             if self.anchor_round >= 0:
                 g = self._load_global(self.anchor_round)
                 if g is not None:
