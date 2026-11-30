@@ -134,7 +134,7 @@ def rolling_pair(root: Path, step: int):
             (previous_slot / name).unlink(missing_ok=True)
 
 def persist_training_state(root, step, model, optimizer, scheduler, emas, np_rng, device,
-                           cfg, flags, counters, ledger, dtype, decoder_capability, no_delta_w):
+                           cfg, flags, counters, ledger, dtype, decoder_capability, no_delta_w, diloco=None):
     import torch
     from .s3_v8_trainer_io import _export_state_dict_safetensors, save_full_checkpoint
 
@@ -153,7 +153,7 @@ def persist_training_state(root, step, model, optimizer, scheduler, emas, np_rng
             state["ema_sha256"] = hashlib.sha256((folder / "latest_ema.safetensors").read_bytes()).hexdigest()
         save_full_checkpoint(folder / "latest.pt", model, optimizer, scheduler, emas, step, rng, cfg,
                              run_flags=flags, counters=counters,
-                             episode_ledger=state)
+                             episode_ledger=state, diloco=diloco)
 
 def restore_consumed(ledger, checkpoint, folder, episodes_per_update):
     state = checkpoint["episode_ledger"]

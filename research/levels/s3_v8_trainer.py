@@ -154,8 +154,10 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None,
         raise ValueError("rolling checkpoint requires all-real feed")
     if args.resume and not ckpt_path.is_file():
         raise FileNotFoundError("resume requires latest.pt")
+    diloco_resume_state = None
     if args.resume:
         ck = torch.load(ckpt_path, map_location=device, weights_only=False)
+        diloco_resume_state = ck.get("diloco")
         if ("episode_ledger" in ck) != (ledger is not None):
             raise ValueError("resume ledger policy mismatch")
         if ledger is not None:
@@ -216,6 +218,40 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None,
                 ema_proxy.delta_W.bias.zero_()
         emas["0.999"] = copy.deepcopy(ema_proxy.state_dict())
 
+    diloco_dir = str(getattr(args, "diloco_dir", "") or "")
+    replica = None
+    replicas_present = None
+    dlog_path = out_dir / "diloco.jsonl"
+
+    def _dlog(evs: list[dict]) -> None:
+        if evs:
+            with dlog_path.open("a", encoding="utf-8") as fh:
+                for ev in evs:
+                    fh.write(json.dumps(ev, default=str) + "\n")
+
+    def _zero_delta_w_all() -> None:
+        with torch.no_grad():
+            model.delta_W.weight.zero_()
+            model.delta_W.bias.zero_()
+            for ema_st in emas.values():
+                ema_st["delta_W.weight"].zero_()
+                ema_st["delta_W.bias"].zero_()
+
+    if diloco_dir:
+        if sync_dir:
+            raise ValueError("--diloco-dir and the legacy --sync-dir are mutually exclusive")
+        from research.levels.s3_v8_diloco import DiLoCoReplica
+        replica = DiLoCoReplica(
+            diloco_dir, str(getattr(args, "diloco_name", "") or out_dir.name),
+            H=int(getattr(args, "diloco_h", 100) or 100), poll_every=int(getattr(args, "diloco_poll_every", 5) or 5),
+            init_wait_s=float(getattr(args, "diloco_init_wait_s", 1800.0)), export_init=True,
+        )
+        _dlog(replica.start(model, list(emas.values()), diloco_resume_state, start_step))
+        if no_delta_w:
+            _zero_delta_w_all()
+        sync_round = int(replica.last.get("sync_round", 0))
+        replicas_present = replica.last.get("replicas_present")
+
     t0 = time.monotonic()
     log_path = out_dir / "train.jsonl"
     metrics_last: dict[str, Any] = {}
@@ -236,7 +272,8 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None,
         counters = dict(optimizer_steps=optimizer_steps, skipped_nonfinite_steps=skipped_nonfinite_steps,
                         non_finite_streak=non_finite_streak)
         persist_training_state(out_dir, cur_step, model, optimizer, scheduler, emas, np_rng, device,
-                               cfg, run_flags, counters, ledger, export_dtype, dec_cap, no_delta_w)
+                               cfg, run_flags, counters, ledger, export_dtype, dec_cap, no_delta_w,
+                               diloco=replica.state_dict() if replica is not None else None)
 
     saved_step = start_step
     for step in range(start_step + 1, end_step + 1):
@@ -434,6 +471,25 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None,
                     ema_proxy.delta_W.bias.zero_()
             emas["0.999"] = copy.deepcopy(ema_proxy.state_dict())
 
+        if replica is not None:
+            d_evs = replica.after_step(model, list(emas.values()), step, loss=step_loss_sum)
+            if d_evs:
+                for ev in d_evs:
+                    ev["wall_s"] = round(time.monotonic() - t0, 3)
+                _dlog(d_evs)
+                if no_delta_w and any(ev.get("event") == "sync_apply" for ev in d_evs):
+                    _zero_delta_w_all()
+                sync_round = int(replica.last.get("sync_round", sync_round))
+                replicas_present = replica.last.get("replicas_present")
+            if step == args.steps:
+                # Final outer round before the k-milestone checkpoint: all replicas end on the averaged global.
+                f_evs = replica.finalize(model, list(emas.values()), step)
+                _dlog(f_evs)
+                if no_delta_w:
+                    _zero_delta_w_all()
+                sync_round = int(replica.last.get("sync_round", sync_round))
+                replicas_present = replica.last.get("replicas_present")
+
         bilin_norm = float(
             (model.bilin_u.weight.norm() + model.bilin_v.weight.norm() + model.bilin_w.weight.norm()).detach().item()
         )
@@ -448,6 +504,7 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None,
             "grad_norm": grad_norm,
             "wall_s": round(time.monotonic() - t0, 3),
             "sync_round": sync_round,
+            **({"replicas_present": replicas_present} if replica is not None else {}),
             "eff_batch": total_eps,
             "bilin_norm": round(bilin_norm, 5),
             **{k: round(v * inv_ep, 5) for k, v in loss_terms_accum.items()},

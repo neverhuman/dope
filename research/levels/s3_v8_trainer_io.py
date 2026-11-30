@@ -329,6 +329,7 @@ def save_full_checkpoint(
     run_flags: dict[str, Any] | None = None,
     counters: dict[str, int] | None = None,
     episode_ledger: dict | None = None,
+    diloco: dict | None = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".part")
@@ -347,6 +348,8 @@ def save_full_checkpoint(
         payload["counters"] = {k: int(v) for k, v in counters.items()}
     if episode_ledger is not None:
         payload["episode_ledger"] = episode_ledger
+    if diloco is not None:
+        payload["diloco"] = diloco
     torch.save(payload, tmp)
     os.replace(tmp, path)
 
@@ -455,6 +458,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--sync-every", type=int, default=25)
     ap.add_argument("--sync-outer-lr", type=float, default=0.25)
     ap.add_argument("--sync-outer-momentum", type=float, default=0.70)
+    # Synchronous averaged DiLoCo (s3_v8_diloco): allowed with the all-real feed, state kept in latest.pt.
+    ap.add_argument("--diloco-dir", type=str, default="", help="replica sync dir (inbox/outbox); empty = isolated")
+    ap.add_argument("--diloco-name", type=str, default="", help="replica name (default: out-dir basename)")
+    ap.add_argument("--diloco-h", type=int, default=100, help="local optimizer steps per outer round")
+    ap.add_argument("--diloco-poll-every", type=int, default=5)
+    ap.add_argument("--diloco-init-wait-s", type=float, default=1800.0,
+                    help="at a fresh start, wait this long for global round 0 (published from replica init weights)")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument(
         "--stop-at-step",
