@@ -1,6 +1,7 @@
 # Shared paths for the v4c official-test KPI (prereg/PREREG_v4c_actuarial_official_kpi.md @ 06ec4d44).
 K=/home/ubuntu/dope/.agent/reports/v3-train/kpi-stage/v3-bin/dope_kpi
-E=${V4C_OFFICIAL_KPI_ROOT:-/mnt/jope-archive/dope_v4/eval/v4c_official_kpi}
+# Local NVMe: emit-cli _work dirs race on the FUSE archive mount. The archive build is copied here (COPIED_FROM_ARCHIVE.sha256).
+E=${V4C_OFFICIAL_KPI_ROOT:-/home/ubuntu/dope_v4/v4c_official_kpi}
 ARENA=$E/arena_train_test
 PANELS="official_decision_v1_2 official_descriptive_v1_1"
 DEC=official_decision_v1_2
