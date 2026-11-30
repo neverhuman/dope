@@ -92,6 +92,12 @@ class SamplerConfig:
     arena: str = ""
     families: str = ""
     all_real: bool = False
+    # All-real coverage (v4b). Off by default, so existing plans are unchanged byte for byte.
+    family_weight_power: float = 0.0  # an epoch visits a family ceil(n_tables ** power * upweight) times
+    family_upweights: tuple[tuple[str, float], ...] = ()  # (family_id prefix, multiplier); first match wins
+    max_family_visits: int = 64  # per family and epoch
+    redraw_on_exhaust: bool = False  # after max_attempts on one table, try other tables of the stratum
+    max_redraws: int = 8
 
 
 @dataclass(frozen=True)
@@ -145,6 +151,9 @@ class _Stratum:
     tables: np.ndarray
     quota: int = 0
     slot0: int = 0
+    vfam: np.ndarray | None = None  # weighted strata: walked position -> family index
+    vcopy: np.ndarray | None = None  # weighted strata: walked position -> visit number in the epoch
+    vmult: np.ndarray | None = None  # weighted strata: visits per epoch, indexed by family
 
     @property
     def size(self) -> int:
@@ -178,12 +187,51 @@ class CounterSampler:
             for sid, name in enumerate(TASKS):
                 ptr, tables = index.members(index.task == sid)
                 self.strata.append(_Stratum(name, sid, np.flatnonzero(np.diff(ptr)), ptr, tables))
+        if cfg.family_weight_power or cfg.family_upweights:
+            if (not cfg.all_real or not 0.0 <= cfg.family_weight_power <= 1.0 or cfg.max_family_visits < 1
+                    or any(not m > 0 for _, m in cfg.family_upweights)):
+                raise SamplerError("family_weights")
+            for s in self.strata:
+                self._weight(s)
+        if cfg.redraw_on_exhaust and (not cfg.all_real or cfg.max_redraws < 1):
+            raise SamplerError("redraw_on_exhaust")
         sw_ptr, sw_tables = index.members(index.n_cols >= cfg.swap_min_cols)
         self.strata.append(_Stratum("target_swap", 3, np.flatnonzero(np.diff(sw_ptr) > 0), sw_ptr, sw_tables))
         self.prior_tasks = self._allocate()
         if cfg.all_real and (self.prior_tasks or self.strata[-1].quota):
             raise SamplerError("all_real_quotas_infeasible")
         self._memo: dict[tuple[int, int, int, int], np.ndarray] = {}
+
+    def _weight(self, s: _Stratum) -> None:
+        """Walk family ``f`` ``m_f`` times per epoch, ``m_f = ceil(n_f ** power * upweight)``.
+
+        Visit ``k`` of epoch ``e`` reads table ``(e * m_f + k + offset) % n_f``, so a family of ``n_f``
+        tables shows every table within ``ceil(n_f / m_f)`` epochs instead of ``n_f`` epochs. Repeated
+        visits of one family may share a step; each is its own table, split and view.
+        """
+        cfg, ix = self.cfg, self.index
+        n = np.diff(s.ptr)[s.fams].astype(np.float64)
+        up = np.ones(s.size)
+        for i, f in enumerate(s.fams.tolist()):
+            fid = str(ix.family_ids[f])
+            for prefix, mult in cfg.family_upweights:
+                if fid.startswith(prefix):
+                    up[i] = float(mult)
+                    break
+        m = np.clip(np.ceil(n ** cfg.family_weight_power * up - 1e-9), 1, cfg.max_family_visits).astype(np.int64)
+        s.vfam = np.repeat(s.fams, m)
+        s.vcopy = np.concatenate([np.arange(k, dtype=np.int64) for k in m.tolist()]) if m.size else m
+        s.vmult = np.zeros(ix.n_families, dtype=np.int64)
+        s.vmult[s.fams] = m
+        s.fams = np.arange(s.vfam.size, dtype=np.int64)
+
+    def _table(self, seed: int, s: _Stratum, pos: int, epoch: int) -> int:
+        """Table of walked position ``pos`` (a family, or a weighted visit) in ``epoch``."""
+        fam, copy, mult = pos, 0, 1
+        if s.vfam is not None:
+            fam, copy, mult = int(s.vfam[pos]), int(s.vcopy[pos]), int(s.vmult[s.vfam[pos]])
+        lo, n = int(s.ptr[fam]), int(s.ptr[fam + 1] - s.ptr[fam])
+        return int(s.tables[lo + (epoch * mult + copy + mix64(seed * GOLD + s.sid * 0x10001 + fam)) % n])
 
     def _allocate(self) -> list[str | None]:
         """Integer quotas: largest remainder, feasibility clamp, exposure cap; overflow -> priors."""
@@ -288,7 +336,10 @@ class CounterSampler:
         for epoch in range(u0 // s.size, (u1 - 1) // s.size + 1 if u1 > u0 else 0):
             base = epoch * s.size
             parts.append(self._order(seed, s, epoch)[max(u0 - base, 0): min(u1 - base, s.size)])
-        return np.concatenate(parts)
+        out = np.concatenate(parts)
+        if s.vfam is None:
+            return out
+        return np.where(out >= 0, s.vfam[np.maximum(out, 0)], -1)
 
     # -- specs --------------------------------------------------------------------------
     def _spec(self, seed: int, step: int, slot: int, attempt: int, stratum: str, table: int,
@@ -315,7 +366,8 @@ class CounterSampler:
                 kind, task, n_classes = "real", TASKS[int(ix.task[table])], int(ix.n_classes[table])
             p_view = min(cols, cfg.max_view_cols)
             fit_rows = min(max(int(ratio * rows), cfg.min_fit_rows), rows - cfg.min_qry_rows)
-            shrink = max(attempt - 1, 0)  # retry 1 redraws at full supply, later retries ask for half each
+            # retry 1 redraws at full supply, later retries ask for half each; a redrawn table starts over
+            shrink = max(attempt - 1, 0) if attempt < cfg.max_attempts else 0
             fit_supply = max(cfg.min_fit_rows, fit_rows >> shrink)
             qry_supply = max(cfg.min_qry_rows, (rows - fit_rows) >> shrink)
         n_fit, n_qry = draw_sizes(cfg, unit(vs, _U_MIX), unit(vs, _U_FIT), unit(vs, _U_QRY), fit_supply, qry_supply)
@@ -340,11 +392,10 @@ class CounterSampler:
         for s in self.strata:
             for q in range(s.quota):
                 epoch, i = divmod(step * s.quota + q, s.size)
-                fam = int(self._order(seed, s, epoch)[i])
+                pos = int(self._order(seed, s, epoch)[i])
                 table = -1
-                if fam >= 0:  # the table inside a family rotates by epoch
-                    lo, n = int(s.ptr[fam]), int(s.ptr[fam + 1] - s.ptr[fam])
-                    table = int(s.tables[lo + (epoch + mix64(seed * GOLD + s.sid * 0x10001 + fam)) % n])
+                if pos >= 0:  # the table inside a family rotates by epoch
+                    table = self._table(seed, s, pos, epoch)
                 specs.append(self._spec(seed, step, s.slot0 + q, 0, s.name, table, None))
         for j, hint in enumerate(self.prior_tasks):
             specs.append(self._spec(seed, step, self.prior_slot0 + j, 0, "scm_prior", -1, hint))
@@ -358,7 +409,16 @@ class CounterSampler:
         can always be built.
         """
         attempt = spec.attempt + 1
-        if spec.kind == "scm_prior" or attempt >= self.cfg.max_attempts:
+        cfg = self.cfg
+        if (cfg.redraw_on_exhaust and spec.kind == "real" and spec.stratum in TASKS
+                and cfg.max_attempts <= attempt < cfg.max_attempts + cfg.max_redraws):
+            # All-real: a table that cannot give a view is replaced by another real table of the
+            # same stratum, chosen from the slot identity, instead of ending the run.
+            s = self.strata[TASKS.index(spec.stratum)]
+            u = key64("redraw", seed, spec.step, spec.slot, attempt)
+            return self._spec(seed, spec.step, spec.slot, attempt, spec.stratum,
+                              self._table(seed, s, int(s.fams[u % s.size]), int(u >> 32)), None)
+        if spec.kind == "scm_prior" or attempt >= cfg.max_attempts:
             hint = "regression" if spec.task == "multilabel" else spec.task
             return self._spec(seed, spec.step, spec.slot, attempt, spec.stratum, -1, hint)
         return self._spec(seed, spec.step, spec.slot, attempt, spec.stratum, spec.table_id, None)

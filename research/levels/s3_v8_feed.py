@@ -140,6 +140,30 @@ def v8_factory_spec(arena: str, seed: int, episodes_per_step: int, budget: int =
     return dataclasses.replace(spec, stage=f"{ef.__name__}:native_v8", stage_kwargs=kwargs)
 
 
+def coverage_options(a: argparse.Namespace) -> dict[str, Any]:
+    """Sampler fields of the all-real coverage flags that were given (empty when none were)."""
+    out: dict[str, Any] = {}
+    if a.family_weight_power is not None:
+        if not 0.0 <= a.family_weight_power <= 1.0:
+            raise ValueError("family-weight-power must be in [0, 1]")
+        out["family_weight_power"] = float(a.family_weight_power)
+    if a.family_upweight:
+        ups = []
+        for item in a.family_upweight:
+            prefix, sep, mult = item.rpartition("=")
+            if not sep or not prefix or not float(mult) > 0:
+                raise ValueError("family-upweight expects PREFIX=MULT with MULT > 0")
+            ups.append((prefix, float(mult)))
+        out["family_upweights"] = tuple(ups)
+    if a.max_family_visits is not None:
+        if a.max_family_visits < 1:
+            raise ValueError("max-family-visits must be positive")
+        out["max_family_visits"] = int(a.max_family_visits)
+    if a.redraw_on_exhaust:
+        out["redraw_on_exhaust"] = True
+    return out
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     split = argv.index("--") if "--" in argv else len(argv)
@@ -162,6 +186,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--exposure-cap", type=float, default=None,
                     help="all-real only: per-family visit-rate cap of each stratum relative to regression "
                          "(sampler default 2.0); needed when a task has far fewer families than regression")
+    ap.add_argument("--family-weight-power", type=float, default=None,
+                    help="all-real only: visit a family ceil(n_tables ** power) times per epoch (0..1), so "
+                         "every table of a large family is seen; 0.5 is the v4b setting")
+    ap.add_argument("--family-upweight", action="append", default=[], metavar="PREFIX=MULT",
+                    help="all-real only: multiply the visits of families whose id starts with PREFIX")
+    ap.add_argument("--max-family-visits", type=int, default=None,
+                    help="all-real only: cap on visits per family and epoch (sampler default 64)")
+    ap.add_argument("--redraw-on-exhaust", action="store_true",
+                    help="all-real only: a table that cannot give a view after max attempts is replaced by "
+                         "another real table of the same task instead of stopping the run")
     a = ap.parse_args(argv[:split])
     from . import s3_v8_trainer as tr  # imports torch: only the leader does, never a producer
 
@@ -184,6 +218,9 @@ def _run(a, targs, out, tr):
     ledger = None
     if a.exposure_cap is not None and (a.all_real is None or not a.exposure_cap > 0):
         raise ValueError("exposure-cap requires all-real and a positive value")
+    coverage = coverage_options(a)
+    if coverage and a.all_real is None:
+        raise ValueError("family weights and redraw-on-exhaust require all-real")
     if targs.resume and not (out / "latest.pt").is_file():
         raise FileNotFoundError("resume requires latest.pt")
     if a.all_real is not None:
@@ -198,6 +235,7 @@ def _run(a, targs, out, tr):
         sampler.update(all_real=True, quotas=(*a.all_real, 0, 0))
         if a.exposure_cap is not None:
             sampler.update(exposure_cap=float(a.exposure_cap))
+        sampler.update(coverage)
         runtime = {"out_dir", "run_name", "resume", "stop_at_step", "max_wall_s", "save_every"}
         identity = dict(arena=verify(a.arena), quotas=a.all_real,
                         limits=[a.max_loss_fit, a.max_loss_qry], normalized_only=a.normalized_only,
@@ -206,6 +244,9 @@ def _run(a, targs, out, tr):
                         trainer={k: v for k, v in vars(targs).items() if k not in runtime})
         if a.exposure_cap is not None:
             identity["exposure_cap"] = float(a.exposure_cap)
+        if coverage:
+            identity["coverage"] = {k: [list(x) for x in v] if k == "family_upweights" else v
+                                    for k, v in coverage.items()}
         ledger = EpisodeLedger(identity)
     done = 0
     if getattr(targs, "resume", False) and (out / "latest.pt").is_file():
