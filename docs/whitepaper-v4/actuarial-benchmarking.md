@@ -68,22 +68,23 @@ These are descriptive robust retention numbers, auto-v8 at 2,048 B, 3 seeds:
 
 v3's weakest views are frequency and heavy-tailed targets: french_tpl_freq, norauto_freq, sgauto (regression), wa_workers_comp, and freclaimset under the linear witness. These are the targets v4 is built to improve.
 
-## v4 results (v4-A (k8000); AUTO-FILLED from real eval output)
+## v4 results (v4 candidate v4b2 (k10000); AUTO-FILLED from real eval output)
 
-*Auto-filled by `fill_paper_v4.py v4A-k8000` at 2026-11-30 09:11 UTC from the scored files listed below. No number in this table was typed by hand; "pending" means that output does not exist yet. Candidate: **v4-A (k8000)**, 3 model seeds; control: signed DOPE v3.0.0 auto-v8.*
+*Auto-filled by `fill_paper_v4.py v4b2-k10000` at 2026-11-30 09:20 UTC from the scored files listed below. No number in this table was typed by hand; "pending" means that output does not exist yet. Candidate: **v4 candidate v4b2 (k10000)**, 3 model seeds; control: signed DOPE v3.0.0 auto-v8.*
 
-| Panel | Metric | v3.0.0 | v4-A (k8000) | Δ [95% CI] | Panel rule |
+| Panel | Metric | v3.0.0 | v4 candidate v4b2 (k10000) | Δ [95% CI] | Panel rule |
 |---|---|---|---|---|---|
 | Actuarial decision v1.1 (14 views × 4 data seeds) | TRG | *pending* | *pending* | *pending* | *pending* |
 | Actuarial, descriptive (40 views × 3 seeds) | robust retention, all | 0.768 | *pending* | *pending* | descriptive |
 | Actuarial, descriptive | binary / multiclass / regression | 0.871 / 0.820 / 0.727 | *pending* / *pending* / *pending* | *pending*; *pending*; *pending* | descriptive |
 | DEV, 22 families (fresh seeds 17–20) | TRG | *pending* | *pending* | *pending* | *pending* |
+| DEV, contamination check | Δ TRG point estimate | n/a | n/a | *pending* | read alongside the DEV row |
 | Held-out actuarial families | families with loss vs v3 | n/a | *pending* | n/a | non-inferiority |
 
 Evidence:
 - none yet
 
-Notes: the descriptive 40-view table includes the 10 training families (in-distribution) and the held-out ones; only the v1.1 decision panel is held out. Multiclass descriptive retention is non-deterministic in `dope eval` (v3 replicate ±0.1 per view), so multiclass deltas there are noise-level.
+Notes: a full-arena near-copy screen (v4b2 build) found 4 v4 training tables that are 100% row copies of 4 of the 22 DEV s17–20 tables (uci_student_performance_por, robot_failures_lp, women_clothing_review, football_player_position) plus 5 derived views with partial overlap; v4-A trained on them, v4b2 excludes them. The DEV row above is the pre-registered all-family result; the contamination row recomputes the same paired delta without those 4 families. The descriptive 40-view table includes the 10 training families (in-distribution) and the held-out ones; only the v1.1 decision panel is held out. Multiclass descriptive retention is non-deterministic in `dope eval` (v3 replicate ±0.1 per view), so multiclass deltas there are noise-level.
 
 ## What v4 changes for actuarial data
 
