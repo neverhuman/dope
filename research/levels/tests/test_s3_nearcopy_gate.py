@@ -53,3 +53,15 @@ def test_require_binds_to_index_and_status(tmp_path):
         g.require(arena, {"index_sha256": "idx-arena"})
     with pytest.raises(g.GateError, match="no_forbidden"):
         g.screen(arena, [(str(pool), "all")][:0])
+
+
+def test_symmetric_catches_a_panel_table_inside_a_larger_training_table(tmp_path):
+    rng = np.random.default_rng(2)
+    big = rng.normal(size=(1000, 5))
+    train = _arena(tmp_path / "train", [("big", big, "train")])
+    panel = _arena(tmp_path / "panel", [("inside", big[:100].copy(), "val"), ("fresh", rng.normal(loc=7, size=(100, 5)), "val")])
+    # 100 of the 1,000 training rows = 10% of the larger table: the training-direction rule does not fire ...
+    assert g.screen(panel, [(str(train), "all")])["status"] == "PASS"
+    # ... the reverse (panel) check counts against the smaller table and does.
+    rec = g.screen(panel, [(str(train), "all")], symmetric=True)
+    assert {f["dataset_hash"] for f in rec["flagged"]} == {"inside"} and rec["row_rule"] == "share_of_smaller_table"
