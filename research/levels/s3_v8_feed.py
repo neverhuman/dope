@@ -159,6 +159,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     help="also deduct exact DPA1 header + V7Schema wrapper overhead before DSE8 layout selection")
     ap.add_argument("--reserve-code-bytes", type=int, default=0,
                     help="alias mapping 32/64/128 -> --code-tier 1/2/3 with --reserve-dpa-wrapper")
+    ap.add_argument("--exposure-cap", type=float, default=None,
+                    help="all-real only: per-family visit-rate cap of each stratum relative to regression "
+                         "(sampler default 2.0); needed when a task has far fewer families than regression")
     a = ap.parse_args(argv[:split])
     from . import s3_v8_trainer as tr  # imports torch: only the leader does, never a producer
 
@@ -179,6 +182,8 @@ def _run(a, targs, out, tr):
 
     sampler = {}
     ledger = None
+    if a.exposure_cap is not None and (a.all_real is None or not a.exposure_cap > 0):
+        raise ValueError("exposure-cap requires all-real and a positive value")
     if targs.resume and not (out / "latest.pt").is_file():
         raise FileNotFoundError("resume requires latest.pt")
     if a.all_real is not None:
@@ -191,12 +196,16 @@ def _run(a, targs, out, tr):
         if targs.grad_accum_steps <= 0:
             raise ValueError("grad-accum-steps must be positive")
         sampler.update(all_real=True, quotas=(*a.all_real, 0, 0))
+        if a.exposure_cap is not None:
+            sampler.update(exposure_cap=float(a.exposure_cap))
         runtime = {"out_dir", "run_name", "resume", "stop_at_step", "max_wall_s", "save_every"}
         identity = dict(arena=verify(a.arena), quotas=a.all_real,
                         limits=[a.max_loss_fit, a.max_loss_qry], normalized_only=a.normalized_only,
                         reservation=[a.code_tier, a.reserve_code_bytes, a.reserve_dpa_wrapper],
                         ffi=hashlib.sha256(ffi_path().read_bytes()).hexdigest(),
                         trainer={k: v for k, v in vars(targs).items() if k not in runtime})
+        if a.exposure_cap is not None:
+            identity["exposure_cap"] = float(a.exposure_cap)
         ledger = EpisodeLedger(identity)
     done = 0
     if getattr(targs, "resume", False) and (out / "latest.pt").is_file():

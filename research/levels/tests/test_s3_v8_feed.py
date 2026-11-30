@@ -172,3 +172,23 @@ def test_crash_before_checkpoint_switch_replays_exact_updates(tmp_path, monkeypa
     assert a["counters"] == b["counters"] and b["counters"]["optimizer_steps"] == 3
     assert a["episode_ledger"]["records"] == b["episode_ledger"]["records"]
     assert b["episode_ledger"]["cursor"] == 6
+
+
+def test_exposure_cap_flag_is_all_real_only(tmp_path):
+    from research.levels.s3_v8_feed import main
+
+    for flags in (["--exposure-cap", "6"], ["--all-real", "2", "1", "1", "--exposure-cap", "0"]):
+        with pytest.raises(ValueError, match="exposure-cap requires all-real"):
+            main(["--arena", str(tmp_path / "arena"), *flags, "--", "--out-dir", str(tmp_path / "run")])
+
+
+def test_exposure_cap_decides_all_real_feasibility():
+    from research.levels.tests.s3_view_fixtures import make_corpus, make_sampler
+    from research.levels.s3_counter_sampler import SamplerError
+
+    corpus = make_corpus()
+    kw = dict(batch_size=4, all_real=True, quotas=(2, 1, 1, 0, 0), multilabel_view_prob=0, max_attempts=1)
+    with pytest.raises(SamplerError, match="infeasible"):
+        make_sampler(corpus, exposure_cap=0.5, **kw)
+    plan = make_sampler(corpus, exposure_cap=6.0, **kw).plan_step(9, 1)
+    assert [s.task for s in plan] == ["regression", "regression", "binary", "multiclass"]
