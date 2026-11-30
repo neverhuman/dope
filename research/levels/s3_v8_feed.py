@@ -161,6 +161,11 @@ def coverage_options(a: argparse.Namespace) -> dict[str, Any]:
         out["max_family_visits"] = int(a.max_family_visits)
     if a.redraw_on_exhaust:
         out["redraw_on_exhaust"] = True
+    basis = getattr(a, "family_weight_basis", "")
+    if basis:
+        if a.family_weight_power is None or "/" in basis:
+            raise ValueError("family-weight-basis needs family-weight-power and a file name inside the arena")
+        out["family_weight_basis"] = basis
     return out
 
 
@@ -193,6 +198,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     help="all-real only: multiply the visits of families whose id starts with PREFIX")
     ap.add_argument("--max-family-visits", type=int, default=None,
                     help="all-real only: cap on visits per family and epoch (sampler default 64)")
+    ap.add_argument("--family-weight-basis", default="",
+                    help="all-real only: JSON file in the arena dir (family_stem -> {task: n_parents}) used "
+                         "instead of the table count, so derived views share their parent's weight")
     ap.add_argument("--redraw-on-exhaust", action="store_true",
                     help="all-real only: a table that cannot give a view after max attempts is replaced by "
                          "another real table of the same task instead of stopping the run")
@@ -247,6 +255,9 @@ def _run(a, targs, out, tr):
         if coverage:
             identity["coverage"] = {k: [list(x) for x in v] if k == "family_upweights" else v
                                     for k, v in coverage.items()}
+            if coverage.get("family_weight_basis"):
+                identity["coverage"]["family_weight_basis_sha256"] = hashlib.sha256(
+                    (Path(a.arena) / coverage["family_weight_basis"]).read_bytes()).hexdigest()
         ledger = EpisodeLedger(identity)
     done = 0
     if getattr(targs, "resume", False) and (out / "latest.pt").is_file():

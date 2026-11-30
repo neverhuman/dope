@@ -27,7 +27,9 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
 import hashlib
+import json
 import math
+from pathlib import Path
 from typing import Iterable, Sequence
 
 import numpy as np
@@ -96,6 +98,10 @@ class SamplerConfig:
     family_weight_power: float = 0.0  # an epoch visits a family ceil(n_tables ** power * upweight) times
     family_upweights: tuple[tuple[str, float], ...] = ()  # (family_id prefix, multiplier); first match wins
     max_family_visits: int = 64  # per family and epoch
+    # Optional count basis for family_weight_power: a JSON file in the arena dir mapping
+    # family_stem -> {task: n_parents}. Lets derived views (evolved targets, ports) share their parent's
+    # weight instead of adding to it. "" = count the family's tables (v4b behaviour).
+    family_weight_basis: str = ""
     redraw_on_exhaust: bool = False  # after max_attempts on one table, try other tables of the stratum
     max_redraws: int = 8
 
@@ -164,6 +170,18 @@ class _Stratum:
         return self.name == "target_swap"
 
 
+@lru_cache(maxsize=4)
+def _weight_basis(arena: str, name: str) -> dict:
+    """family_stem -> {task: n_parents} from ``<arena>/<name>`` (read once per process)."""
+    if not arena or not name or "/" in name:
+        raise SamplerError("family_weight_basis")
+    try:
+        data = json.loads((Path(arena) / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SamplerError("family_weight_basis") from exc
+    return data.get("families", data)
+
+
 class CounterSampler:
     """Index + config + memoised epoch orders. Memoisation never changes an answer."""
 
@@ -187,6 +205,8 @@ class CounterSampler:
             for sid, name in enumerate(TASKS):
                 ptr, tables = index.members(index.task == sid)
                 self.strata.append(_Stratum(name, sid, np.flatnonzero(np.diff(ptr)), ptr, tables))
+        if cfg.family_weight_basis and not cfg.family_weight_power:
+            raise SamplerError("family_weight_basis")
         if cfg.family_weight_power or cfg.family_upweights:
             if (not cfg.all_real or not 0.0 <= cfg.family_weight_power <= 1.0 or cfg.max_family_visits < 1
                     or any(not m > 0 for _, m in cfg.family_upweights)):
@@ -211,6 +231,11 @@ class CounterSampler:
         """
         cfg, ix = self.cfg, self.index
         n = np.diff(s.ptr)[s.fams].astype(np.float64)
+        if cfg.family_weight_basis:
+            basis = _weight_basis(cfg.arena, cfg.family_weight_basis)
+            task = TASKS[s.sid]
+            n = np.array([float(basis.get(str(ix.family_ids[f]), {}).get(task, k)) for f, k in zip(s.fams.tolist(), n.tolist())])
+            n = np.maximum(n, 1.0)
         up = np.ones(s.size)
         for i, f in enumerate(s.fams.tolist()):
             fid = str(ix.family_ids[f])

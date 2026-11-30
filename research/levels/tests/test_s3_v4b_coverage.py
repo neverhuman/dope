@@ -101,7 +101,8 @@ def test_redraw_replaces_an_exhausted_table_with_another_of_the_same_task(root):
 
 
 def _ns(**kw) -> argparse.Namespace:
-    base = dict(family_weight_power=None, family_upweight=[], max_family_visits=None, redraw_on_exhaust=False)
+    base = dict(family_weight_power=None, family_upweight=[], max_family_visits=None, redraw_on_exhaust=False,
+                family_weight_basis="")
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -116,3 +117,28 @@ def test_feed_coverage_flags_parse_and_validate():
                 _ns(max_family_visits=0)):
         with pytest.raises(ValueError):
             coverage_options(bad)
+
+
+def test_weight_basis_lets_derived_views_share_their_parent_weight(root):
+    index = CorpusIndex.load(root)
+    big = _family_tables(index, "lineage_big_b")
+    fam = int(index.table_family[next(iter(big))])
+    stem = str(index.family_ids[fam])
+    (root / "family_parents.json").write_text(json.dumps({"families": {stem: {"binary": 1}}}), encoding="utf-8")
+    plain = CounterSampler(index, _cfg(root, family_weight_power=0.5))
+    based = CounterSampler(index, _cfg(root, family_weight_power=0.5, family_weight_basis="family_parents.json"))
+    sb, sp = based.strata[TASKS.index("binary")], plain.strata[TASKS.index("binary")]
+    # 55 tables but one parent: one visit per epoch, rotating through all 55 views.
+    assert int(sp.vmult[fam]) == 8 and int(sb.vmult[fam]) == 1
+    # Families missing from the basis keep their table count.
+    others = [f for f in sp.fams.tolist() if int(sp.vfam[f]) != fam]
+    assert all(int(sb.vmult[int(sp.vfam[f])]) == int(sp.vmult[int(sp.vfam[f])]) for f in others[:50])
+    with pytest.raises(SamplerError, match="family_weight_basis"):
+        CounterSampler(index, _cfg(root, family_weight_basis="family_parents.json"))
+    with pytest.raises(SamplerError, match="family_weight_basis"):
+        CounterSampler(index, _cfg(root, family_weight_power=0.5, family_weight_basis="missing.json"))
+    ns = argparse.Namespace(family_weight_power=0.5, family_upweight=[], max_family_visits=None,
+                            redraw_on_exhaust=False, family_weight_basis="family_parents.json")
+    assert coverage_options(ns)["family_weight_basis"] == "family_parents.json"
+    with pytest.raises(ValueError):
+        coverage_options(argparse.Namespace(**{**vars(ns), "family_weight_power": None}))
