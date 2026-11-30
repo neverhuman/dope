@@ -86,9 +86,73 @@ Evidence:
 
 Notes: a full-arena near-copy screen (v4b2 build) found 4 v4 training tables that are 100% row copies of 4 of the 22 DEV s17–20 tables (uci_student_performance_por, robot_failures_lp, women_clothing_review, football_player_position) plus 5 derived views with partial overlap; v4-A trained on them, v4b2 excludes them. The DEV row above is the pre-registered all-family result; the contamination row recomputes the same paired delta without those 4 families. The descriptive 40-view table includes the 10 training families (in-distribution) and the held-out ones; only the v1.1 decision panel is held out. Multiclass descriptive retention is non-deterministic in `dope eval` (v3 replicate ±0.1 per view), so multiclass deltas there are noise-level.
 
+## Actuarial selector test, leak history and the expanded panel
+
+*Written 2026-11-30 from scored receipts. Every number is copied from the receipt named next to it; none is estimated. This section reports results that did not pass.*
+
+### Leak history
+
+The v4 training store had to be rebuilt twice before an actuarial or DEV number could be trusted.
+
+1. **v4-A (base v4 store) is contaminated.** A full-arena near-copy screen found 4 training tables that are 100% row copies of 4 of the 22 DEV tables, plus 5 derived views with partial overlap. v4-A trained on them. It was retired at k5000 and is labelled CONTAMINATED. Its DEV result is used only as a contamination check: descriptive robust retention 0.767 for v4-A against 0.768 for v3.0.0 (`out/cmp_v3_v4A-k5000-CONTAM.txt`).
+2. **A column-only screen was not enough.** The first screen of the v4b2 store flagged 94 tables by column signature. The hard content gate (commit 11a177b5, row-hash overlap against the DEV, CONFIRM and held-out pools) then flagged 229 more tables in `arena-v4b2-r32k`, 39 of them near-full copies.
+3. **Training now refuses an ungated store.** `s3_v8_feed` will not train all-real on an arena without a passing gate receipt. The gated store `arena-v4b2g-r32k` drops 165 families (233 tables) and keeps 22,092 tables and 64,317,279 rows (index sha 1855faf0c595…). Every v4b2 seed trains on it, and the queued v4c seeds will too.
+4. **The gate also runs in reverse.** Commit 85864a31 adds a symmetric mode, which measures overlap against the smaller table so that an evaluation table inside a larger training table is caught. Panel v1.2 below was screened this way against every training store.
+
+### Pre-registered selector test (rsel-v1): HOLD
+
+v3's actuarial losses sit in regression views, where the auto router chooses the Format1 path (its inner score puts V8 at −1.0 on those views). rsel-v1 is an eval-time rule. On the fit rows only, it validates the target encodings (count-aware, log1p, fmt2, analytic V8) against auto and keeps auto unless one of them wins by at least 0.02. Classification stays on v3's path. The rule was designed on the 18 training actuarial views only, then frozen (`optc/PREREG_rsel_v1.json`, sha 20e7500d) before any held-out look.
+
+| Test (frozen rule, fresh seeds) | Panel | Δ TRG vs v3.0.0 auto-v8 [95% CI] | One-sided p | Outcome |
+|---|---|---|---|---|
+| Design check, 18 training views (descriptive) | training actuarial | +0.149 robust retention [+0.029, +0.309] | n/a | design data only |
+| R-P2, seeds 25–28 | held-out v1.1, 5 families | +0.0206 [0.000, +0.062] | 0.30 | **HOLD** |
+| R-P1, seeds 41–44 | DEV, 22 families | +0.0022 [−0.058, +0.068] | n/a | no-loss met |
+| R-P3, seeds 33–36 (one look) | held-out v1.2, 19 families | +0.0616 [−0.0083, +0.1524] | 0.055 | **HOLD** |
+
+Receipts: compare-rp2 sha 30fd1395…, compare-rp1 sha 0d14d17d…, compare-rp3 sha 1f996266… (R-P3 pre-registration `optc/PREREG_rsel_v1_RP3.json`, sha 5626ffd5…).
+
+What the numbers say:
+- **The direction held, but significance did not.** Both held-out panels give a positive point estimate. On v1.2, R-P3 fails two promotion conditions: the CI lower bound is −0.0083 (it must be > 0) and p = 0.055 (it must be < 0.05). It also fails the per-task guard, because the binary task's CI lower bound is −0.053 (the floor is −0.02). The min-delta (+0.062 > 0.01), MLP, privacy, realism, exact-copy and byte guards pass.
+- **Regression carries the effect:** +0.089 [−0.017, +0.232] over 10 families. Binary shows +0.095 [−0.053, +0.339] even though rsel-v1 leaves classification on v3's path (only a 1-byte mode header differs). That binary swing is run-to-run noise, at the same scale as the effect being tested.
+- **Descriptive splits of R-P3** (not part of the decision):
+  - The 14 new families alone: +0.063 [−0.026, +0.183].
+  - The 5 families carried from v1.1: +0.051 [0.000, +0.151].
+  - Pooling the three pricing-game years (pg15/16/17) as one cluster: +0.066 [−0.008, +0.158].
+- **The design data overstated the lift by about 7×** (+0.149 retention on the training views against +0.021 TRG on v1.1).
+- **No variant follows.** As pre-registered, rsel-v1 stays HOLD and no further rsel variant is tested on an actuarial panel in v4. v4 does not claim an actuarial lift from it.
+
+### Why five families could not decide, and panel v1.2
+
+With 5 families, the sign-flip null alone promotes 12.5% of the time, so v1.1 could not certify an actuarial lift whatever the model did. Panel v1.2 (`prereg/actuarial_families_v1.2.json`, freeze sha **aa7b7751f872f5d9…**) was frozen before any further actuarial test:
+
+- **Contents.** The 5 v1.1 decision families (14 views, unchanged) plus 14 public CASdatasets families never ingested anywhere in DOPE training, 28 views in all. The new families are freMPL1, the 2015, 2016 and 2017 French pricing games, freMotor1 (2003–04), Brazilian vehicle insurance 2011, EU direct-motor lapse, US life-agent lapse, synthetic Canadian telematics, Italian MTPL (euMTPL), EU health claims, Swedish third-party motor 1977, US auto bodily injury (Frees AutoBi) and French telematics. AutoBi comes from the same textbook as the CONFIRM-protected AutoClaims, but it is a different table, and the gate found no row overlap.
+- **Size.** 19 families, 42 views, 176 cells. Every scheduled cell has at least 353 test rows.
+- **Excluded for shared lineage:** freMotor2/3/4 and freclaimset2motor, freMTPL v1 and OpenML freMTPL2, and ausprivautolong.
+- **Gate.** All 28 new views passed the reverse near-copy gate with 0 flags. They were checked against `arena-v4b2-r32k` (a superset of the training store), the base v4 store, `arena-v4b-r32k`, `s3-v250` (all splits) and the v1.1 held-out arena.
+- **What did not change.** Nothing was added to or removed from the training store, and v1.1 is kept and reported as it is. The CONFIRM-protected families (dataCar, AutoClaims) are never packed or scored.
+
+### What v4c tests next
+
+The selector cannot move the V8 path itself. The owner encoder sees FIT evidence, but had no direct view of the target's distribution. v4c (branch `grok/v4c-targetdist`, commit 417b23ef) adds 13 FIT-only inputs to a versioned evidence layout v2:
+
+- **Target distribution:** zero (floor) mass, count-lattice flag, dispersion index, skew, excess kurtosis, Hill tail index, number of modes, exposure-column flag, log1p-versus-raw scale ratio and target cardinality.
+- **Landmarkers:** 1-NN, a depth-1 stump and a leave-one-out ridge R², all on up to 512 context rows.
+
+Older weights see these slots zeroed, so v3 and v4b2 results are unchanged. The Rust extractor is pinned to a NumPy reference by golden tests.
+
+**CPU prototype** (74 training-only views: 18 training actuarial views and 56 s3-v250 TRAIN regression views; `out/v4c_harness.json`, sha 79a3bee4…):
+
+- **The inputs carry signal.** The gain from log1p tracks the log1p/raw scale ratio (r = 0.46) and the Hill index (0.29). The gain from the analytic V8 path falls with target skew (−0.48) and kurtosis (−0.52), and rises with the 1-NN (0.35) and linear (0.30) landmarks.
+- **They do not beat validated selection as a hand-built router.**
+  - A leave-one-view-out ridge router on the new inputs gives +0.065 [−0.004, +0.199] on the actuarial training views, against −0.021 without them.
+  - rsel's inner validation gives +0.149 there, and the oracle gives +0.176.
+  - On the s3 regression views, rsel gives +0.027 [−0.003, +0.066] and the oracle +0.072.
+- **Where the value has to come from.** The value of these inputs has to come from training the encoder on them. That is the v4c retrain, queued on the RTX 4090 after the v4b2 k10000 evaluation. No v4c KPI number exists yet.
+
 ## What v4 changes for actuarial data
 
 - **Coverage.** Every non-held-out actuarial table is in training, together with its evolved-target views (for example the French MTPL evolved targets). v4b upweights the 10 actuarial training families 6× in the family sampler.
 - **Rows.** v3-era corpora kept at most 8,192 rows per table. Actuarial tables are large: French MTPL has about 680k policies. v4b keeps up to 32,768 rows per table, so each episode's random split draws from a wider pool of policies and of rare large claims.
 - **Random splits every time.** Every training episode re-draws its FIT/query split, column view and row subsample from a per-episode seed. The split is duplicate-group aware, so duplicate rows never straddle FIT and query.
-- **FIT-only evidence.** The encoder already sees FIT-only distribution evidence: zero and atom mass, lattice and heaping, L-moment skew and kurtosis, Pickands tail indices, 1-NN noise floor, OOF linear and GBDT gains. A follow-up adds a FIT-only target-distribution block (zero mass, dispersion index, Hill tail index, count-lattice flag) aimed at frequency and severity targets. It needs a versioned evidence layout so training and serving stay identical.
+- **FIT-only evidence.** The encoder already sees FIT-only distribution evidence for the columns: zero and atom mass, lattice and heaping, L-moment skew and kurtosis, Pickands tail indices, 1-NN noise floor, OOF linear and GBDT gains. v4c adds a target-distribution and landmark block in evidence layout v2 (see the section above). Training and serving share one Rust extractor, and weights without the v2 marker see the new slots zeroed.
