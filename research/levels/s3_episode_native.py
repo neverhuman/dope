@@ -316,7 +316,8 @@ def v8_capacity(max_fit: int, max_qry: int, p: int = 48, budget: int = 2048) -> 
     """Bytes of the largest pickled ``native_v8`` payload, with headroom for metadata."""
     w = min(p, V8_MAX_COLS)
     head = w * 128 + w * w * 16 + 160 + w * 48 + w * w * 4 + 32 + w * 17 + w * 12 + 8 * w + 8 + w + w * META_FIELDS
-    return 4 * (head + (max_fit + max_qry) * (w + 1)) + budget + 8 * w + (256 << 10)
+    rows = 4 * (max_fit + max_qry) * (w + 1) + 4 * max_qry * w + (max_fit + max_qry) * w  # X+y, Z_qry, M_fit/M_qry
+    return 4 * head + rows + budget + 8 * w + (256 << 10)
 
 
 def column_meta(x_fit: np.ndarray) -> np.ndarray:

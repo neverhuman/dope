@@ -192,3 +192,12 @@ def test_exposure_cap_decides_all_real_feasibility():
         make_sampler(corpus, exposure_cap=0.5, **kw)
     plan = make_sampler(corpus, exposure_cap=6.0, **kw).plan_step(9, 1)
     assert [s.task for s in plan] == ["regression", "regression", "binary", "multiclass"]
+
+
+def test_v8_capacity_covers_the_largest_payload_arrays():
+    from research.levels.s3_episode_native import v8_capacity
+
+    fit, qry, w = 4096, 1024, 48
+    arrays = 4 * fit * w + 4 + 4 * qry * w * 2 + 4 * (fit + qry) + (fit + qry) * w  # X_fit, X_qry, Z_qry, y, masks
+    assert v8_capacity(fit, qry) >= arrays + 4 * w * w * 20
+    assert v8_capacity(3456, 1024) > 1521958  # measured native_v8 payload that overflowed the old bound
