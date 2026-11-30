@@ -398,6 +398,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "other widths are research-only capacity/channel probes",
     )
     ap.add_argument("--ff-mult", type=int, default=2)
+    ap.add_argument(
+        "--evidence-layout",
+        type=str,
+        default="v1",
+        choices=["v1", "v2"],
+        help="v2 trains on the target-distribution/landmark glob slots 70..82 and exports "
+        "dope_v8_evidence_layout=v2-targetdist; v1 zeroes them",
+    )
     ap.add_argument("--export-dtype", type=str, default="f32", choices=["f32", "bf16"])
     ap.add_argument(
         "--all-rank-norm",

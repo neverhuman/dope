@@ -68,6 +68,8 @@ def train_v8(args: argparse.Namespace, episode_provider: Any | None = None,
         "with_owner_encoder": not args.decoder_only,
         "ff_mult": int(getattr(args, "ff_mult", 2) or 2),
     }
+    if str(getattr(args, "evidence_layout", "v1") or "v1") == "v2":
+        cfg["evidence_layout"] = "v2"
     export_dtype = str(getattr(args, "export_dtype", "f32") or "f32")
     no_delta_w = bool(getattr(args, "no_delta_w", False))
     historical_forward = bool(getattr(args, "historical_forward", False))

@@ -31,7 +31,7 @@ fn bit_set(mask: &[u8], idx: usize) -> bool {
 #[test]
 fn layout_contract_sha_and_probe_masks() {
     let v: serde_json::Value = serde_json::from_slice(LAYOUT_JSON).expect("valid layout JSON");
-    assert_eq!(v["schema"], "dope.evidence-layout/v1");
+    assert_eq!(v["schema"], "dope.evidence-layout/v2");
     assert_eq!(v["dims"]["col"], COL_DIM);
     assert_eq!(v["dims"]["edge"], EDGE_DIM);
     assert_eq!(v["dims"]["glob"], GLOB_DIM);

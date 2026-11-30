@@ -22,6 +22,10 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 fn build_v8_ckpt(active_rank_v1: bool) -> Vec<u8> {
+    build_v8_ckpt_with_layout(active_rank_v1, None)
+}
+
+fn build_v8_ckpt_with_layout(active_rank_v1: bool, evidence_layout: Option<&str>) -> Vec<u8> {
     let (d_model, n_heads, code_dim) = (32usize, 4usize, 64usize);
     let mut tensors: BTreeMap<String, (Vec<usize>, Vec<f32>)> = BTreeMap::new();
     let add_lin = |t: &mut BTreeMap<String, (Vec<usize>, Vec<f32>)>,
@@ -86,11 +90,15 @@ fn build_v8_ckpt(active_rank_v1: bool) -> Vec<u8> {
     add_lin(&mut tensors, "gate_head", 2, d_model);
 
     let mut hdr = serde_json::Map::new();
+    let mut meta = serde_json::Map::new();
     if active_rank_v1 {
-        hdr.insert(
-            "__metadata__".into(),
-            serde_json::json!({ "dope_dse8_decoder": "active-rank-v1" }),
-        );
+        meta.insert("dope_dse8_decoder".into(), "active-rank-v1".into());
+    }
+    if let Some(layout) = evidence_layout {
+        meta.insert("dope_v8_evidence_layout".into(), layout.into());
+    }
+    if !meta.is_empty() {
+        hdr.insert("__metadata__".into(), serde_json::Value::Object(meta));
     }
     let mut raw = Vec::new();
     if active_rank_v1 {
@@ -388,4 +396,64 @@ fn active_rank_v1_checkpoints_and_packets_fail_closed_under_v300_rules() {
     let pkt_active = unpack_dse8_packet(&pkt_active_b).unwrap();
     assert!(build_decode_plan_v8(&pkt_active, Some(&w_hist)).is_err());
     assert!(build_decode_plan_v8(&pkt_active, Some(&w_active)).is_ok());
+}
+
+fn layout_probe_evidence() -> (dope_core::evidence::Evidence, dope_core::evidence::Evidence) {
+    let n = 64usize;
+    let x: Vec<Vec<f32>> = (0..3)
+        .map(|j| {
+            (0..n)
+                .map(|i| ((i * (j + 3) + 7 * j) % 17) as f32 / 16.0)
+                .collect()
+        })
+        .collect();
+    let y: Vec<f64> = (0..n)
+        .map(|i| (i % 5) as f64 + 0.5 * x[0][i] as f64)
+        .collect();
+    let ev = dope_core::evidence::extract(&dope_core::evidence::EvidenceInput {
+        x_unit: &x,
+        x_raw: None,
+        y: &y,
+        task_id: 0,
+        n_classes: 1,
+        col_meta: None,
+        packet_probe: None,
+        tier: EvidenceTier::T1,
+        target_free: false,
+        seed: 3,
+    })
+    .unwrap();
+    let mut bumped = ev.clone();
+    for v in &mut bumped.glob[70..83] {
+        *v += 0.75;
+    }
+    (ev, bumped)
+}
+
+#[test]
+fn v1_weights_never_see_the_target_distribution_slots() {
+    let w = SingleEncV8Weights::from_safetensors_auto(&build_v8_ckpt(true)).unwrap();
+    assert!(!w.evidence_layout_v2);
+    let (ev, bumped) = layout_probe_evidence();
+    assert_eq!(w.encode_evidence_code(&ev), w.encode_evidence_code(&bumped));
+}
+
+#[test]
+fn v2_weights_read_the_target_distribution_slots() {
+    let w = SingleEncV8Weights::from_safetensors_auto(&build_v8_ckpt_with_layout(
+        true,
+        Some("v2-targetdist"),
+    ))
+    .unwrap();
+    assert!(w.evidence_layout_v2);
+    let (ev, bumped) = layout_probe_evidence();
+    assert_ne!(w.encode_evidence_code(&ev), w.encode_evidence_code(&bumped));
+}
+
+#[test]
+fn unknown_evidence_layouts_fail_closed() {
+    assert!(
+        SingleEncV8Weights::from_safetensors_auto(&build_v8_ckpt_with_layout(true, Some("v3")))
+            .is_err()
+    );
 }
