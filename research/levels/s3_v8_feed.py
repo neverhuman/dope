@@ -201,6 +201,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--family-weight-basis", default="",
                     help="all-real only: JSON file in the arena dir (family_stem -> {task: n_parents}) used "
                          "instead of the table count, so derived views share their parent's weight")
+    ap.add_argument("--allow-ungated-arena", action="store_true",
+                    help="all-real only: run without a PASS NEARCOPY_GATE.json (tests/smoke only; recorded in the run identity)")
     ap.add_argument("--redraw-on-exhaust", action="store_true",
                     help="all-real only: a table that cannot give a view after max attempts is replaced by "
                          "another real table of the same task instead of stopping the run")
@@ -245,7 +247,15 @@ def _run(a, targs, out, tr):
             sampler.update(exposure_cap=float(a.exposure_cap))
         sampler.update(coverage)
         runtime = {"out_dir", "run_name", "resume", "stop_at_step", "max_wall_s", "save_every"}
-        identity = dict(arena=verify(a.arena), quotas=a.all_real,
+        arena_meta = verify(a.arena)
+        # Hard content gate: all-real training only runs on an arena with a PASS near-copy receipt against the
+        # evaluation pools (DEV/CONFIRM, held-out), bound to this arena's index checksum.
+        from .s3_nearcopy_gate import require as nearcopy_require
+        if getattr(a, "allow_ungated_arena", False):
+            gate = {"ungated": True}
+        else:
+            gate = nearcopy_require(a.arena, arena_meta)
+        identity = dict(arena=arena_meta, quotas=a.all_real, nearcopy_gate=gate,
                         limits=[a.max_loss_fit, a.max_loss_qry], normalized_only=a.normalized_only,
                         reservation=[a.code_tier, a.reserve_code_bytes, a.reserve_dpa_wrapper],
                         ffi=hashlib.sha256(ffi_path().read_bytes()).hexdigest(),
