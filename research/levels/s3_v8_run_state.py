@@ -87,6 +87,10 @@ def bind_milestone(root, step):
     if not existing:
         os.link(ema.resolve(), path)
     path.chmod(0o444)
+    with path.open("rb") as f:
+        os.fsync(f.fileno())
+    _sync_directory(folder)
+    _sync_directory(root)
 
 
 def _sync_directory(folder):
@@ -102,10 +106,10 @@ def rolling_pair(root: Path, step: int):
     """Publish both files with one rename. Reuse the inactive slot after an interruption."""
     current = root / ".v4-current"
     slots = [root / f".v4-slot-{i}" for i in range(2)]
-    old = root / os.readlink(current) if current.is_symlink() else None
-    if old is not None and old not in slots:
+    previous_slot = root / os.readlink(current) if current.is_symlink() else None
+    if previous_slot is not None and previous_slot not in slots:
         raise ValueError("invalid rolling checkpoint pointer")
-    slot = slots[1] if old == slots[0] else slots[0]
+    slot = slots[1] if previous_slot == slots[0] else slots[0]
     slot.mkdir(exist_ok=True)
     for name in ("latest.pt", "latest_ema.safetensors"):
         alias = root / name
@@ -125,9 +129,9 @@ def rolling_pair(root: Path, step: int):
     os.replace(pending, current)
     _sync_directory(root)
     bind_milestone(root, step)
-    if old is not None:
+    if previous_slot is not None:
         for name in ("latest.pt", "latest_ema.safetensors"):
-            (old / name).unlink(missing_ok=True)
+            (previous_slot / name).unlink(missing_ok=True)
 
 def persist_training_state(root, step, model, optimizer, scheduler, emas, np_rng, device,
                            cfg, flags, counters, ledger, dtype, decoder_capability, no_delta_w):
