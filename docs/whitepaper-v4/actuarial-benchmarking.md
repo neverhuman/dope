@@ -148,11 +148,22 @@ Older weights see these slots zeroed, so v3 and v4b2 results are unchanged. The 
   - A leave-one-view-out ridge router on the new inputs gives +0.065 [−0.004, +0.199] on the actuarial training views, against −0.021 without them.
   - rsel's inner validation gives +0.149 there, and the oracle gives +0.176.
   - On the s3 regression views, rsel gives +0.027 [−0.003, +0.066] and the oracle +0.072.
-- **Where the value has to come from.** The value of these inputs has to come from training the encoder on them. That is the v4c retrain, queued on the RTX 4090 after the v4b2 k10000 evaluation. No v4c KPI number exists yet.
+- **Where the value has to come from.** The value of these inputs has to come from training the encoder on them. That is the v4c retrain, queued on the RTX 4090 after the v4b2 k10000 evaluation, now on arena-v4c-r32k (official-train insurance rows included). No v4c KPI number exists yet.
+
+### Training on official-train rows, scoring on official-test (v4c)
+
+From v4c, the insurance sets that were held out of training for the v1.1 / v1.2 looks are trained on. The protocol (Jepson, 2026-11-30) is:
+
+- **Train only on official-train rows.** Every episode still draws a fresh random FIT/query split, but only from that official-train portion, with the same sampler as the rest of the store.
+- **Score only on official-test rows.** FIT/context at evaluation time comes from official-train; official-test is the query set. Official-test rows never enter the training store. Official-train CSVs are raw-disjointed and family-disjointed from official-test before packing. A sidecar row near-copy gate (`dope.official-test-rowgate/v1`, same 20% / min-10 thresholds as the standard near-copy gate, on (X, y) hashes) fails the store if a training table is a near-copy of an official-test table. The DEV/CONFIRM near-copy gate is unchanged and must still pass. Both passed for `arena-v4c-r32k` (22,137 tables, 65,284,844 rows, index `0dc34714722ab61aca25905fd7a0859f796dda5c17049755d7b375af93a2ca38`).
+
+Official splits are taken in this order: a labeled CASdatasets split where one exists (`euMTPL` and `euhealthinsurance` ship a `group` column at a 70/10/20 train/valid/test ratio; valid is unused); otherwise the already-frozen `actuarial_dedup_v2` train/test split for the v1.1 families (seed 20261129); otherwise a frozen seeded 80/20 split (`dope-v4c-official-split-v1`, seed 20261130), duplicate-group aware and stratified. The pricing-game files `pg15pricing`, `pg16test` and `pg17testyear1–4` have no claim outcomes, so they cannot be a supervised official test and those families use the frozen seeded split of the labeled training tables.
+
+The v4c actuarial KPI (pre-registered before the v4c run, `prereg/PREREG_v4c_actuarial_official_kpi.md`) is official-test TRG on the 19-family v1.2 panel versus v3 and versus v4b2, with the same robust mean delta, 95% CI and p-value as the earlier looks. CONFIRM-protected families remain untrained and unscored. Numbers in the table below are filled from scored `dope_kpi` output only.
 
 ## What v4 changes for actuarial data
 
-- **Coverage.** Every non-held-out actuarial table is in training, together with its evolved-target views (for example the French MTPL evolved targets). v4b upweights the 10 actuarial training families 6× in the family sampler.
+- **Coverage.** Every non-held-out actuarial table is in training, together with its evolved-target views (for example the French MTPL evolved targets). v4b upweights the 10 actuarial training families 6× in the family sampler. From v4c, the previously held-out insurance sets are also trained on, but only via their official-train rows; official-test rows stay out of the store and are the score set (see the v4c official-split section).
 - **Rows.** v3-era corpora kept at most 8,192 rows per table. Actuarial tables are large: French MTPL has about 680k policies. v4b keeps up to 32,768 rows per table, so each episode's random split draws from a wider pool of policies and of rare large claims.
 - **Random splits every time.** Every training episode re-draws its FIT/query split, column view and row subsample from a per-episode seed. The split is duplicate-group aware, so duplicate rows never straddle FIT and query.
 - **FIT-only evidence.** The encoder already sees FIT-only distribution evidence for the columns: zero and atom mass, lattice and heaping, L-moment skew and kurtosis, Pickands tail indices, 1-NN noise floor, OOF linear and GBDT gains. v4c adds a target-distribution and landmark block in evidence layout v2 (see the section above). Training and serving share one Rust extractor, and weights without the v2 marker see the new slots zeroed.
