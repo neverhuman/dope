@@ -14,7 +14,7 @@ use super::container::{
     fingerprint_hex, wrap_dpa1, Dpa1, Encoder, DPA1_HEADER_BYTES, NO_FINGERPRINT,
 };
 mod sampling;
-pub(crate) use sampling::format_cell;
+pub(crate) use sampling::{format_cell, TailLevels};
 
 use super::v7_schema::{decode_section, V7Schema};
 use super::v8::{fit_auto_v8_with_payload_room, AutoV8Options, V8Choice};

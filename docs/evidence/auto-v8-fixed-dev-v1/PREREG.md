@@ -1,6 +1,6 @@
-# PREREG — `auto-v8-fixed` DEV evaluation v1 (new, versioned, pre-registered)
+# PREREG — `auto-v8-fixed` DEV evaluation v1.1 (new, versioned, pre-registered)
 
-- **Schema:** `dope.v4-prereg-auto-v8-fixed/v1`
+- **Schema:** `dope.v4-prereg-auto-v8-fixed/v1.1` (supersedes v1, sha256 `a1644fa7…`)
 - **Frozen:** 2026-12-01 16:41 ET (21:41Z), before any `auto-v8-fixed` arm is emitted or scored.
 - **Owner instruction:** Jepson t476u ("work on the best actions after the new information"); source of the
   hypotheses: Neon actuarial investigation (`xbabe2:/home/ubuntu/actuarial-neon/NOTES.md`, Ranks 1 and 2).
@@ -21,15 +21,26 @@ Branch `fix/auto-v8-raw-decode` (off `main` a888ef43):
   Plus a FIT-only realism guard: a DSE8 candidate may replace Format 1 only if its inner-fold C2ST AUC
   (native `dvs` boosted-tree C2ST, synthetic vs held-out FIT half) is ≤ Format 1's + 0.08; missing C2ST
   keeps Format 1.
-- **R2** `ScaleCardV8`: multiclass levels below `SUPPORT_FLOOR_K = 10` are no longer dropped. They are kept as
-  data-free tail classes: listed (class IDs are already public in the schema section), none of their rows
-  enters any fitted statistic, zero slope, intercept calibrated to a fixed pseudo-count of 5 (= K/2). The
-  packet is byte-identical whatever the tail counts are (unit test). Binary and `normalized_only` unchanged.
+- **R2** (v1.1) Multiclass levels below `SUPPORT_FLOOR_K = 10` stay out of the DSE8 packet (its class table
+  and the existing k ≥ 10 privacy-floor test are unchanged). At decode time, schema target levels the packet
+  omits get a data-free prior: each tail level has pseudo-count 5 (= K/2) against the packet header's
+  coarse n_fit, drawn on its own counter-RNG stream. The rule reads only the schema level list (already in
+  the artifact) and the header; artifact bytes and decoded rows are identical whatever the tail counts are
+  (unit test). The auto-v8 inner folds apply the same rule, so the router scores what is served.
 
-Binaries (built after this note is frozen; sha256 recorded in the results receipt):
+Binaries (rebuilt for v1.1; sha256 recorded in the results receipt):
 - `dope-engine-fix-main`: branch head on main (used for the weight-free and v4b2 arms).
 - `dope-engine-fix-v4c`: the same patch cherry-picked on `grok/v4c-targetdist` cc44226f (evidence layout v2;
   needed to load v4c weights). Engine diff main↔cc44226f outside this patch: `single_encoding/v8/model.rs` only.
+
+## Amendment log
+
+- **v1 → v1.1 (2026-12-01 16:58 ET, before any DEV cell was emitted):** v1's R2 listed below-floor classes in
+  the packet's class table. The full test suite showed this breaks the existing packet privacy contract
+  (`tests/single_encoding_v8.rs::zero_illegal_nominal_rows_and_k10_privacy_floor`: a class with < 10 rows must
+  never enter the class table). Rather than weaken that test, R2 moved to the decoder (above). One diagnostic
+  arm had already been scored on P-DIAG with the v1 binary (`afix-v3-auto-v8`: TRG@4x −0.2724, ΔTRG +0.0230
+  [−0.0014, +0.0471] vs v3, HOLD); it is superseded, kept under `runs/superseded_v1/`, and not used.
 
 ## Arms
 

@@ -8,8 +8,6 @@
 //!   external-card workflows where normalization lives with the owner).
 //!
 //! Strictly enforces `k >= 10` class support floor and never silently maps unseen/overflow classes to `0`.
-//! Multiclass levels below the floor are kept as data-free *tail classes*: listed so the decoder can
-//! still emit them, but none of their rows enters any fitted statistic (see `rare_classes`).
 
 use crate::error::{DopeError, Result};
 use crate::evidence::primitives::{value_consistent_bins, SUPPORT_FLOOR_K};
@@ -113,16 +111,7 @@ pub struct ScaleCardV8 {
     pub y_mean: f32,
     pub y_sd: f32,
     pub classes: Vec<i32>,
-    /// FIT-time only (never on the wire): multiclass levels observed below `SUPPORT_FLOOR_K`.
-    /// They stay in `classes` so synthetic rows can carry them, but `forward_y_one` maps their
-    /// rows to `None`, so no row of a tail class contributes to any fitted section; the decoder
-    /// gives them a data-free pseudo-count prior (`TAIL_CLASS_PSEUDO_COUNT`).
-    pub rare_classes: Vec<i32>,
 }
-
-/// Pseudo-count of each multiclass tail class in intercept calibration: the midpoint of the
-/// unobservable `1..SUPPORT_FLOOR_K - 1` support, independent of the actual count.
-pub const TAIL_CLASS_PSEUDO_COUNT: f64 = SUPPORT_FLOOR_K as f64 / 2.0;
 
 impl ScaleCardV8 {
     /// Fit a `DSE8` scale card with nonlinear composite column screening (never Pearson-on-class-ID).
@@ -144,7 +133,7 @@ impl ScaleCardV8 {
         }
 
         // Target class table with k >= 10 support floor (fallback to observed distinct if tiny n < 20).
-        let (y_mean, y_sd, classes, rare_classes) = if task_id == 0 {
+        let (y_mean, y_sd, classes) = if task_id == 0 {
             let mut fin: Vec<f64> = y_raw.iter().copied().filter(|v| v.is_finite()).collect();
             if fin.is_empty() {
                 return Err(DopeError::Input("dse8_no_finite_target".into()));
@@ -153,7 +142,7 @@ impl ScaleCardV8 {
             let m = fin.iter().sum::<f64>() / fin.len() as f64;
             let var = fin.iter().map(|v| (v - m).powi(2)).sum::<f64>() / fin.len() as f64;
             let sd = var.sqrt().max(1e-5);
-            (m as f32, sd as f32, Vec::new(), Vec::new())
+            (m as f32, sd as f32, Vec::new())
         } else {
             let mut counts: BTreeMap<i32, usize> = BTreeMap::new();
             for &v in y_raw {
@@ -166,10 +155,8 @@ impl ScaleCardV8 {
             } else {
                 1
             };
-            let observed: Vec<i32> = counts.keys().copied().collect();
             let mut kept: Vec<(i32, usize)> =
                 counts.into_iter().filter(|&(_, c)| c >= min_c).collect();
-            let floored = kept.len() >= 2;
             if kept.len() < 2 {
                 // Tiny table fallback: keep top-2 classes.
                 let mut all: BTreeMap<i32, usize> = BTreeMap::new();
@@ -184,27 +171,11 @@ impl ScaleCardV8 {
             kept.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
             kept.truncate(if task_id == 1 { 2 } else { V8_MAX_CLASSES });
             kept.sort_by_key(|&(cid, _)| cid);
-            let mut cls: Vec<i32> = kept.into_iter().map(|(cid, _)| cid).collect();
+            let cls: Vec<i32> = kept.into_iter().map(|(cid, _)| cid).collect();
             if cls.len() < 2 {
                 return Err(DopeError::Input("dse8_single_class_target".into()));
             }
-            // Multiclass tail: below-floor levels fill the free class slots in ascending class-ID
-            // order (never by their counts), only in self-contained mode where the wire carries
-            // explicit class IDs. Their rows stay out of every fit (`forward_y_one`).
-            let mut rare = Vec::new();
-            if task_id == 2 && floored && !normalized_only {
-                for cid in observed {
-                    if cls.len() >= V8_MAX_CLASSES {
-                        break;
-                    }
-                    if cls.binary_search(&cid).is_err() {
-                        rare.push(cid);
-                        let pos = cls.partition_point(|&c| c < cid);
-                        cls.insert(pos, cid);
-                    }
-                }
-            }
-            (0.0, 1.0, cls, rare)
+            (0.0, 1.0, cls)
         };
 
         // Composite nonlinear column screening when x_cols_raw > p_cap.
@@ -212,13 +183,7 @@ impl ScaleCardV8 {
         let col_indices = if x_cols_raw <= p_use {
             (0..x_cols_raw).collect()
         } else {
-            // Tail classes are data-free: screening sees only the supported classes.
-            let supported: Vec<i32> = classes
-                .iter()
-                .copied()
-                .filter(|c| !rare_classes.contains(c))
-                .collect();
-            screen_columns_composite(x_raw, y_raw, task_id, &supported, p_use, col_meta)
+            screen_columns_composite(x_raw, y_raw, task_id, &classes, p_use, col_meta)
         };
 
         let mut active_flag = vec![false; x_cols_raw];
@@ -303,18 +268,7 @@ impl ScaleCardV8 {
             y_mean,
             y_sd,
             classes,
-            rare_classes,
         })
-    }
-
-    /// Positions in `classes` of the data-free tail classes.
-    pub fn rare_positions(&self) -> Vec<usize> {
-        self.classes
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| self.rare_classes.contains(c))
-            .map(|(i, _)| i)
-            .collect()
     }
 
     /// Transform raw feature columns to active unit-coordinate matrix (preserving NaN!).
@@ -385,9 +339,6 @@ impl ScaleCardV8 {
             Some(ys)
         } else {
             let iv = v.round() as i32;
-            if self.rare_classes.contains(&iv) {
-                return None;
-            }
             self.classes.binary_search(&iv).ok().map(|pos| pos as f64)
         }
     }
@@ -543,101 +494,4 @@ fn screen_columns_composite(
     }
     kept.sort_unstable();
     kept
-}
-
-#[cfg(test)]
-mod tail_class_tests {
-    use super::*;
-    use crate::single_encoding::v8::{
-        decode_dse8_rows, fit_dse8_packet, unpack_dse8_packet, Dse8FitOptions,
-    };
-
-    /// Imbalanced 4-class count target `[900, 100, 8, 2]` with two informative features.
-    fn count_table(swap_tail: bool) -> (Vec<Vec<f64>>, Vec<f64>) {
-        let n = 1010;
-        let mut x0 = Vec::with_capacity(n);
-        let mut x1 = Vec::with_capacity(n);
-        let mut y = Vec::with_capacity(n);
-        for r in 0..n {
-            let (c2, c3) = if swap_tail { (2, 8) } else { (8, 2) };
-            let cls = if r < 900 {
-                0
-            } else if r < 1000 {
-                1
-            } else if r < 1000 + c2 {
-                2
-            } else {
-                3
-            };
-            debug_assert!(c2 + c3 == 10);
-            // Tail rows share one feature signature, so X is identical across tail splits.
-            x0.push(((r * 37) % 101) as f64 / 10.0 + cls.min(2) as f64);
-            x1.push(((r * 53) % 89) as f64);
-            y.push(cls as f64);
-        }
-        (vec![x0, x1], y)
-    }
-
-    fn opts() -> Dse8FitOptions<'static> {
-        Dse8FitOptions {
-            task_id: 2,
-            budget_bytes: 2048,
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn rare_multiclass_levels_are_kept_as_data_free_tail_classes() {
-        let (x, y) = count_table(false);
-        let card = ScaleCardV8::fit(&x, &y, 2, V8_MAX_COLS, false, None).unwrap();
-        assert_eq!(card.classes, vec![0, 1, 2, 3]);
-        assert_eq!(card.rare_classes, vec![2, 3]);
-        assert_eq!(card.rare_positions(), vec![2, 3]);
-        // No row of a tail class enters any fit.
-        assert_eq!(card.forward_y_one(2.0), None);
-        assert_eq!(card.forward_y_one(3.0), None);
-        assert_eq!(card.forward_y_one(1.0), Some(1.0));
-
-        let pkt = unpack_dse8_packet(&fit_dse8_packet(&x, &y, &opts()).unwrap()).unwrap();
-        assert_eq!(pkt.card.classes, vec![0, 1, 2, 3]);
-        let dec = decode_dse8_rows(&pkt, None, 20_000, 3).unwrap();
-        let mut cnt = [0usize; 4];
-        for &v in &dec.y {
-            cnt[v as usize] += 1;
-        }
-        assert!(
-            cnt.iter().all(|&c| c > 0),
-            "every schema class needs support: {cnt:?}"
-        );
-        // Prior mass per tail class ~ TAIL_CLASS_PSEUDO_COUNT / n: small, never dominant.
-        for &c in &cnt[2..] {
-            let share = c as f64 / 20_000.0;
-            assert!(share > 0.0005 && share < 0.03, "tail share {share}");
-        }
-    }
-
-    #[test]
-    fn tail_class_counts_never_reach_the_packet() {
-        // Same features and the same supported rows; only how the 10 tail rows split between
-        // the two tail classes differs (8/2 vs 2/8). The packets must be byte-identical.
-        let (xa, ya) = count_table(false);
-        let (xb, yb) = count_table(true);
-        assert_eq!(xa, xb);
-        assert_ne!(ya, yb);
-        let a = fit_dse8_packet(&xa, &ya, &opts()).unwrap();
-        let b = fit_dse8_packet(&xb, &yb, &opts()).unwrap();
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn floor_behaviour_is_unchanged_for_binary_and_normalized_only() {
-        let (x, y) = count_table(false);
-        let norm = ScaleCardV8::fit(&x, &y, 2, V8_MAX_COLS, true, None).unwrap();
-        assert_eq!(norm.classes, vec![0, 1]);
-        assert!(norm.rare_classes.is_empty());
-        let yb: Vec<f64> = y.iter().map(|&v| f64::from(v > 0.5)).collect();
-        let bin = ScaleCardV8::fit(&x, &yb, 1, V8_MAX_COLS, false, None).unwrap();
-        assert_eq!(bin.classes, vec![0, 1]);
-        assert!(bin.rare_classes.is_empty());
-    }
 }
