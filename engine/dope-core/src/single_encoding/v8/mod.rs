@@ -384,12 +384,12 @@ fn fit_dse8_attempt(
         let yr: Vec<f64> = valid_rows.iter().map(|&i| y_raw[i]).collect();
         let lg = &cur_logits[0];
         let mu: Vec<f64> = (0..n_fit)
-            .map(|r| ym + ys * f64::from(lg[r]).clamp(-8.0, 8.0))
+            .map(|r| ym + ys * lg[r].clamp(-8.0, 8.0))
             .collect();
         let gauss: Vec<f64> = (0..n_fit)
             .map(|r| {
                 let e = rng_v8::counter_normal(opts.seed, r as u64, rng_v8::STREAM_TARGET, 0);
-                ym + ys * (f64::from(lg[r]) + f64::from(final_resid_sd) * e).clamp(-8.0, 8.0)
+                ym + ys * (lg[r] + f64::from(final_resid_sd) * e).clamp(-8.0, 8.0)
             })
             .collect();
         family = family_v8::fit_target_family(&yr, &mu, &gauss, &tr_rows, &va_rows, opts.seed);
