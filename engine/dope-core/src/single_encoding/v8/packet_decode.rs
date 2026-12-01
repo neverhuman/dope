@@ -118,7 +118,6 @@ pub fn unpack_dse8_packet(bytes: &[u8]) -> Result<Dse8Packet> {
         } else {
             (0..k_eff as i32).collect()
         },
-        rare_classes: Vec::new(),
     };
 
     let mut marginals: Option<Vec<MarginalColV8>> = None;

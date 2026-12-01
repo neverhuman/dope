@@ -5,6 +5,7 @@ use super::{
 use crate::auto::auditors::{fit_predict, null_predictions, Featurizer, AUDITORS};
 use crate::auto::check::{retention, CHECK_SYNTH_FACTOR};
 use crate::auto::v7_schema::{encode_section, V7Schema};
+use crate::auto::v8_dpa::TailLevels;
 use crate::compile::{fit as fit_f1, FitOptions};
 use crate::dvs::v3::c2st::boosted_tree_c2st;
 use crate::error::{DopeError, Result};
@@ -14,7 +15,7 @@ use crate::sample::{sample as sample_f1, SampleOptions};
 use crate::schema::{infer, IntakeOptions, Schema, Task};
 use crate::single_encoding::v8::{
     decode_dse8_rows, fit_dse8_packet, fit_dse8_packet_with_encoder, fit_unit_meta,
-    unpack_dse8_packet, Dse8FitOptions, SingleEncV8Weights,
+    unpack_dse8_packet, Dse8FitOptions, Dse8Packet, SingleEncV8Weights,
 };
 use crate::table::RawTable;
 
@@ -31,6 +32,16 @@ pub(super) struct FoldScores {
     pub(super) c2st_f1: Option<f64>,
     pub(super) c2st_p0: Option<f64>,
     pub(super) c2st_nn: Option<f64>,
+}
+
+/// The served decoder's data-free multiclass tail (`TailLevels`), applied to fold rows so the
+/// router scores exactly what `V8Decoder::write_csv` would emit.
+fn fill_tail_levels(schema: &Schema, pkt: &Dse8Packet, y: &mut [f64], seed: u64) {
+    if let Some(t) = TailLevels::new(schema.classes(), pkt) {
+        for (r, v) in y.iter_mut().enumerate() {
+            *v = t.apply(seed, r as u64, *v);
+        }
+    }
 }
 
 /// Symmetric C2ST AUC of synthetic vs held-out real design rows (target appended as a column).
@@ -128,7 +139,8 @@ pub(super) fn score_three_way(
     let syn_p0 = as_mat(crate::auto::guarded("p0_chk", || {
         let bytes = fit_dse8_packet(&x_tr, &y_tr, &tr_dse8_opts)?;
         let pkt = unpack_dse8_packet(&bytes)?;
-        let dec = decode_dse8_rows(&pkt, None, n_syn, seed ^ 0xD5E8_0000)?;
+        let mut dec = decode_dse8_rows(&pkt, None, n_syn, seed ^ 0xD5E8_0000)?;
+        fill_tail_levels(&schema, &pkt, &mut dec.y, seed ^ 0xD5E8_0000);
         // DSE8 rows are already raw units / level indices: format them, never re-inverse them.
         Ok(dse8_rows_to_raw(&schema, &dec.x, &dec.y))
     }));
@@ -147,7 +159,8 @@ pub(super) fn score_three_way(
             };
             let bytes = fit_dse8_packet_with_encoder(&x_tr, &y_tr, &fold_opts, w)?;
             let pkt = admit_neural_packet(&bytes, w.fingerprint())?;
-            let dec = decode_dse8_rows(&pkt, Some(w), n_syn, seed ^ 0xD5E8_0001)?;
+            let mut dec = decode_dse8_rows(&pkt, Some(w), n_syn, seed ^ 0xD5E8_0001)?;
+            fill_tail_levels(&schema, &pkt, &mut dec.y, seed ^ 0xD5E8_0001);
             Ok(dse8_rows_to_raw(&schema, &dec.x, &dec.y))
         }))
     });

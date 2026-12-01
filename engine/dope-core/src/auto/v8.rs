@@ -539,6 +539,110 @@ mod tests {
         assert!(s.nn.is_none() && s.c2st_nn.is_none());
     }
 
+    /// Imbalanced 4-class count target `[900, 100, 8, 2]`; features carry the supported
+    /// classes and do not depend on how the 10 tail rows split between classes 2 and 3.
+    fn count_table(swap_tail: bool) -> RawTable {
+        let (c2, _) = if swap_tail { (2, 8) } else { (8, 2) };
+        let (mut x0, mut x1, mut y) = (Vec::new(), Vec::new(), Vec::new());
+        for r in 0..1010usize {
+            let cls = match r {
+                0..=899 => 0,
+                900..=999 => 1,
+                _ if r < 1000 + c2 => 2,
+                _ => 3,
+            };
+            x0.push(format!(
+                "{}",
+                ((r * 37) % 101) as f64 / 10.0 + cls.min(2) as f64
+            ));
+            x1.push(format!("{}", (r * 53) % 89));
+            y.push(format!("{cls}"));
+        }
+        RawTable {
+            headers: vec!["x0".into(), "x1".into(), "claims".into()],
+            columns: vec![x0, x1, y],
+        }
+    }
+
+    fn analytic_csv(
+        raw: &RawTable,
+        rows: usize,
+        task: Option<Task>,
+    ) -> (Vec<u8>, Vec<u8>, Vec<i32>) {
+        let mut opts = AutoV8Options::default();
+        opts.format1.task = task;
+        let fitted = crate::auto::v8_dpa::fit_dpa1_v8(
+            raw,
+            2,
+            &opts,
+            None,
+            crate::auto::V8DpaMode::V8Analytic,
+        )
+        .unwrap();
+        let dpa = crate::auto::container::parse_dpa1(&fitted.bytes).unwrap();
+        let decoder = crate::auto::V8Decoder::open(&dpa, None, false).unwrap();
+        let mut out = Vec::new();
+        decoder.write_csv(None, false, rows, 3, &mut out).unwrap();
+        let classes = decoder.packet().card.classes.clone();
+        (fitted.bytes, out, classes)
+    }
+
+    #[test]
+    fn rare_multiclass_levels_get_data_free_support_and_the_packet_floor_holds() {
+        let (_, csv_out, classes) =
+            analytic_csv(&count_table(false), 20_000, Some(Task::Classification));
+        // The packet keeps the k >= 10 floor: rare classes never enter its class table.
+        assert_eq!(classes, vec![0, 1]);
+        let mut cnt = [0usize; 4];
+        for rec in csv::Reader::from_reader(csv_out.as_slice()).records() {
+            let rec = rec.unwrap();
+            cnt[rec[2].parse::<usize>().unwrap()] += 1;
+        }
+        assert!(
+            cnt.iter().all(|&c| c > 0),
+            "every schema level needs support: {cnt:?}"
+        );
+        for &c in &cnt[2..] {
+            let share = c as f64 / 20_000.0;
+            assert!(share > 0.0005 && share < 0.01, "tail share {share}");
+        }
+    }
+
+    #[test]
+    fn tail_level_counts_never_reach_the_artifact_or_the_rows() {
+        // Same features and supported rows; only the 8/2 vs 2/8 split of the tail differs.
+        let (a_bytes, a_csv, _) =
+            analytic_csv(&count_table(false), 4_000, Some(Task::Classification));
+        let (b_bytes, b_csv, _) =
+            analytic_csv(&count_table(true), 4_000, Some(Task::Classification));
+        assert_eq!(a_bytes, b_bytes);
+        assert_eq!(a_csv, b_csv);
+    }
+
+    #[test]
+    fn tail_levels_are_off_for_regression_binary_and_complete_class_tables() {
+        let raw = raw_scale_table(300);
+        let (_, csv_reg, _) = analytic_csv(&raw, 50, None);
+        let fitted = crate::auto::v8_dpa::fit_dpa1_v8(
+            &raw,
+            2,
+            &AutoV8Options::default(),
+            None,
+            crate::auto::V8DpaMode::V8Analytic,
+        )
+        .unwrap();
+        let dpa = crate::auto::container::parse_dpa1(&fitted.bytes).unwrap();
+        let dec = crate::auto::V8Decoder::open(&dpa, None, false).unwrap();
+        assert!(crate::auto::v8_dpa::TailLevels::new(0, dec.packet()).is_none());
+        assert!(!csv_reg.is_empty());
+        let mut pkt = dec.packet().clone();
+        pkt.header.task_id = 2;
+        pkt.card.classes = vec![0, 1, 2];
+        assert!(crate::auto::v8_dpa::TailLevels::new(3, &pkt).is_none());
+        assert!(crate::auto::v8_dpa::TailLevels::new(2, &pkt).is_none());
+        assert!(crate::auto::v8_dpa::TailLevels::new(4, &pkt).is_some());
+    }
+
     #[test]
     fn realism_guard_fails_closed_and_respects_the_margin() {
         assert!(realism_admits(
