@@ -11,6 +11,7 @@
 //! - Trailing 4-byte `crc32_ieee` covering every preceding byte.
 
 use super::copula_regimes::{RegimesSectionV8, V8_MAX_RANK};
+use super::family_v8::TargetFamilyV8;
 use super::marginals::MarginalColV8;
 use super::nominal::NominalGroupV8;
 use super::planner::{DSE8_CRC_BYTES, DSE8_HEADER_BYTES, TLV_HDR_BYTES};
@@ -55,6 +56,8 @@ pub const TAG_TREES: u8 = 0x09;
 pub const TAG_RESID: u8 = 0x0A;
 pub const TAG_CODE: u8 = 0x0B;
 pub const TAG_WEIGHTS_FP: u8 = 0x0C;
+/// Mean-preserving regression target family (absent = Gaussian).
+pub const TAG_FAMILY: u8 = 0x0D;
 
 #[derive(Clone, Debug)]
 pub struct Dse8Header {
@@ -88,6 +91,7 @@ pub struct Dse8Packet {
     pub resid_model: ResidSectionV8,
     pub code: CodeSectionV8,
     pub weights_fp: Option<[u8; 8]>,
+    pub family: TargetFamilyV8,
 }
 
 fn push_tlv(buf: &mut Vec<u8>, tag: u8, payload: &[u8]) {
@@ -244,9 +248,20 @@ pub(super) fn pack_with_code_priority(
         0
     };
 
+    let family_b = if pkt.header.task_id == 0 && !pkt.family.is_gaussian() {
+        pkt.family.encode_bytes()
+    } else {
+        Vec::new()
+    };
+    let family_overhead = if family_b.is_empty() {
+        0
+    } else {
+        TLV_HDR_BYTES + family_b.len()
+    };
     let mandatory_bytes: usize = DSE8_HEADER_BYTES
         + DSE8_CRC_BYTES
         + fp_overhead
+        + family_overhead
         + sections
             .iter()
             .map(|(_, p)| TLV_HDR_BYTES + p.len())
@@ -342,6 +357,9 @@ pub(super) fn pack_with_code_priority(
         sections.push((TAG_WEIGHTS_FP, fp.to_vec()));
     } else {
         final_flags &= !FLAG_HAS_NEURAL_ENCODER;
+    }
+    if !family_b.is_empty() {
+        sections.push((TAG_FAMILY, family_b));
     }
 
     let mut buf = Vec::with_capacity(budget_bytes);

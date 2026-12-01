@@ -14,6 +14,7 @@ pub mod calibrate;
 pub mod copula_regimes;
 pub mod decode;
 pub mod effects_v8;
+pub mod family_v8;
 pub mod fit_meta;
 pub mod marginals;
 pub mod model;
@@ -376,6 +377,24 @@ fn fit_dse8_attempt(
         }
     }
 
+    // 4b. Mean-preserving target family (regression on raw units only), chosen on FIT rows.
+    let mut family = family_v8::TargetFamilyV8::default();
+    if opts.task_id == 0 && !card.normalized_only && !cur_logits.is_empty() {
+        let (ym, ys) = (f64::from(card.y_mean), f64::from(card.y_sd));
+        let yr: Vec<f64> = valid_rows.iter().map(|&i| y_raw[i]).collect();
+        let lg = &cur_logits[0];
+        let mu: Vec<f64> = (0..n_fit)
+            .map(|r| ym + ys * f64::from(lg[r]).clamp(-8.0, 8.0))
+            .collect();
+        let gauss: Vec<f64> = (0..n_fit)
+            .map(|r| {
+                let e = rng_v8::counter_normal(opts.seed, r as u64, rng_v8::STREAM_TARGET, 0);
+                ym + ys * (f64::from(lg[r]) + f64::from(final_resid_sd) * e).clamp(-8.0, 8.0)
+            })
+            .collect();
+        family = family_v8::fit_target_family(&yr, &mu, &gauss, &tr_rows, &va_rows, opts.seed);
+    }
+
     // 5. Optional opt-in Student-t inv_nu & Owner Evidence Encoder nested FSQ code (`Z`).
     let mut inv_nu = 0.0f32;
     let mut code = CodeSectionV8::default();
@@ -487,6 +506,7 @@ fn fit_dse8_attempt(
         resid_model,
         code,
         weights_fp: weights.map(|w| w.fingerprint()).or(reserved_fp),
+        family,
     };
 
     // Pack strictly within budget, then calibrate intercepts `b` against the EXACT
