@@ -1,6 +1,6 @@
-# PREREG — `auto-v8-fixed` DEV evaluation v1.1 (new, versioned, pre-registered)
+# PREREG — `auto-v8-fixed` DEV evaluation v1.2 (new, versioned, pre-registered)
 
-- **Schema:** `dope.v4-prereg-auto-v8-fixed/v1.1` (supersedes v1, sha256 `a1644fa7…`)
+- **Schema:** `dope.v4-prereg-auto-v8-fixed/v1.2` (amends v1.1, sha256 `03fbebc6…`, which superseded v1 `a1644fa7…`)
 - **Frozen:** 2026-12-01 16:41 ET (21:41Z), before any `auto-v8-fixed` arm is emitted or scored.
 - **Owner instruction:** Jepson t476u ("work on the best actions after the new information"); source of the
   hypotheses: Neon actuarial investigation (`xbabe2:/home/ubuntu/actuarial-neon/NOTES.md`, Ranks 1 and 2).
@@ -78,3 +78,32 @@ privacy_coverage_delta ≥ −0.03 (no exact-copy excess increase); no dope-kpi/
 Otherwise **HOLD**. Secondary weighted arms are reported with the same statistics but are not promoted by this
 look (v4b2/v4c remain HOLD unless separately decided). A PASS-DEV only earns a replication look on a fresh DEV
 panel and Jepson's review — never an automatic merge or release.
+
+---
+
+## Amendment v1.2 — Neon Rank 3 target-family arms (frozen 2026-12-01 17:13 ET / 22:13Z, before any R3 emit)
+
+- **Owner instruction:** Jepson t478u ("work on confirming this, and get us to a solid win for V4"): continue to
+  Neon Rank 3, a mean-preserving target-family tag in DSE8, family chosen by inner CV on FIT with the signature
+  as prior. Evidence: `xbabe2:~/actuarial-neon/SPECIALIST.md` (Tweedie/hurdle beat L2 on 23/25 regression views).
+- **Change under test:** commit `83a13cfe` (branch `feat/auto-v8-target-family`, on top of `773dd294`)
+  and its v4c cherry-pick `a439a9ba`. New optional DSE8 section `TAG_FAMILY = 0x0D` (7 B, regression only,
+  absent = Gaussian; Gaussian packets byte-identical to v1.1). Families: NonNegAdd (`max(0, y)`),
+  Count (NB, mean `c·mu(x)`, MoM dispersion), Hurdle (Bernoulli(p_pos) × mean-1 log-normal around
+  `c·mu(x)/p_pos`). Chosen on FIT rows only: parameters on the inner train split, choice by 2-sample KS on the
+  inner validation split, needing a 0.02 KS gain over Gaussian (0.01 when zero share ≥ 0.5 or skew > 5);
+  Count only for non-negative integer targets ≤ 1000, Hurdle only when zero share ≥ 0.2 or skew > 2.
+  Aggregate parameters only (≥ 40 rows each). **Log-exposure offset: not implemented in this wave** (no
+  exposure column contract in DSE8 / the KPI arena); documented as a follow-up.
+- **New arms** (arm file `runs/arms_r3.json`, binaries `dope-engine-r3-main-83a13cfe`,
+  `dope-engine-r3-v4c-a439a9ba`): `afix3-v3-auto-v8` (**R3 primary candidate**, weight-free),
+  `afix3-v3-v8-analytic` (diagnostic), `afix3-v4b2-s{0,1,2}-auto-v8`, `afix3-v4c-s{0,1,2}-auto-v8` (secondary,
+  same weights as v1.1).
+- **Panels and metrics:** unchanged (P-DEV `dev_s29_32` decides; P-DIAG `official_decision_v1_2` diagnostic only).
+- **Decision rule:** the frozen PASS-DEV rule above applies to `afix3-v3-auto-v8` vs `dope-v3.0.0-auto-v8` on
+  P-DEV. Because P-DEV now carries two primary candidates (`afix-v3-auto-v8`, `afix3-v3-auto-v8`), the two
+  primary compares are Holm-adjusted together (family of 2) before the CI/p rules are read. The incremental
+  R3 effect (`afix3-v3-auto-v8` vs `afix-v3-auto-v8`) and every weighted arm vs v3 and vs its v1.1 twin are
+  reported, not promoted. "v4 win" language is only allowed for a weighted arm that itself meets the PASS-DEV rule
+  on P-DEV; P-DIAG Transfer Scores are compared to the official v4c HOLD headline (TS 70.46) for context only.
+- **Still out of scope:** merge, tag, lock or publish of v4; any headline methodology change (needs Jepson's OK).
