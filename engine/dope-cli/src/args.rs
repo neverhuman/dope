@@ -249,6 +249,10 @@ pub(crate) struct FitArgs {
     /// Network only: no boosted trees in the conditional model (ablations).
     #[arg(long)]
     pub(crate) no_trees: bool,
+    /// auto-v8 routing rule (DEV studies): margin (default, shipped), analytic-if-real
+    /// (DSE8 analytic whenever it passes the FIT-only realism guard), analytic-if-real-binary.
+    #[arg(long, default_value = "margin", value_parser = ["margin", "analytic-if-real", "analytic-if-real-binary"])]
+    pub(crate) v8_router: String,
     /// Skip the self-audit and use the middle dependence share (faster fits).
     #[arg(long)]
     pub(crate) no_audit: bool,
