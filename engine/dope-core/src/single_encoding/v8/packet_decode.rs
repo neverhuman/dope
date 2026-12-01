@@ -14,8 +14,8 @@ use super::nominal::NominalGroupV8;
 use super::packet::{
     Dse8Header, Dse8Packet, ALL_KNOWN_FLAGS, DSE8_MAGIC, DSE8_VERSION, FLAG_ACTIVE_RANK_V1,
     FLAG_HAS_COL_MAP, FLAG_HAS_CUSTOM_CLASSES, FLAG_HAS_DROPPED_MEDS, FLAG_HAS_NEURAL_ENCODER,
-    FLAG_NORMALIZED_ONLY, TAG_CODE, TAG_COPULA, TAG_EFFECTS, TAG_LINEAR, TAG_MARG, TAG_NOMINAL,
-    TAG_PAIRS, TAG_REGIMES, TAG_RESID, TAG_SCALE, TAG_TREES, TAG_WEIGHTS_FP,
+    FLAG_NORMALIZED_ONLY, TAG_CODE, TAG_COPULA, TAG_EFFECTS, TAG_FAMILY, TAG_LINEAR, TAG_MARG,
+    TAG_NOMINAL, TAG_PAIRS, TAG_REGIMES, TAG_RESID, TAG_SCALE, TAG_TREES, TAG_WEIGHTS_FP,
 };
 use super::planner::{DSE8_CRC_BYTES, DSE8_HEADER_BYTES, TLV_HDR_BYTES};
 use super::scale_v8::{ScaleCardV8, V8_MAX_CLASSES, V8_MAX_COLS};
@@ -134,6 +134,7 @@ pub fn unpack_dse8_packet(bytes: &[u8]) -> Result<Dse8Packet> {
     let mut saw_scale = false;
     let mut saw_code = false;
     let mut weights_fp: Option<[u8; 8]> = None;
+    let mut family = super::family_v8::TargetFamilyV8::default();
     let mut last_tag = 0u8;
 
     let mut cur = DSE8_HEADER_BYTES;
@@ -288,6 +289,15 @@ pub fn unpack_dse8_packet(bytes: &[u8]) -> Result<Dse8Packet> {
                 fp.copy_from_slice(pl);
                 weights_fp = Some(fp);
             }
+            TAG_FAMILY => {
+                if task_id != 0 {
+                    return Err(DopeError::Artifact(
+                        "dse8 family section on a classifier".into(),
+                    ));
+                }
+                family = super::family_v8::TargetFamilyV8::decode_bytes(pl)
+                    .ok_or_else(|| DopeError::Artifact("dse8 bad family section".into()))?;
+            }
             _ => return Err(DopeError::Artifact("dse8 unknown section tag".into())),
         }
     }
@@ -344,6 +354,7 @@ pub fn unpack_dse8_packet(bytes: &[u8]) -> Result<Dse8Packet> {
         resid_model,
         code,
         weights_fp,
+        family,
     })
 }
 
