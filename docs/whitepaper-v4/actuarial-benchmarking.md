@@ -70,21 +70,23 @@ v3's weakest views are frequency and heavy-tailed targets: french_tpl_freq, nora
 
 ## v4 results (v4 candidate v4b2 (k10000); AUTO-FILLED from real eval output)
 
-*Auto-filled by `fill_paper_v4.py v4b2-k10000` at 2026-12-01 01:12 UTC from the scored files listed below. No number in this table was typed by hand; "pending" means that output does not exist yet. Candidate: **v4 candidate v4b2 (k10000)**, 3 model seeds; control: signed DOPE v3.0.0 auto-v8.*
+*Auto-filled by `fill_paper_v4.py v4b2-k10000` at 2026-12-01 01:22 UTC from the scored files listed below. No number in this table was typed by hand; "pending" means that output does not exist yet. Candidate: **v4 candidate v4b2 (k10000)**, 3 model seeds; control: signed DOPE v3.0.0 auto-v8.*
 
 | Panel | Metric | v3.0.0 | v4 candidate v4b2 (k10000) | Δ [95% CI] | Panel rule |
 |---|---|---|---|---|---|
-| Actuarial decision v1.1 (14 views × 4 data seeds) | TRG | *pending* | *pending* | *pending* | *pending* |
+| Actuarial decision v1.1 (14 views × 4 data seeds) | TRG | -0.7532 | -0.7532 | +0.0000 [+0.0000, +0.0000], Holm p 1, dope_kpi HOLD | PASS |
 | Actuarial, descriptive (40 views × 3 seeds) | robust retention, all | 0.768 | 0.767 | -0.001 (wins 2 / losses 2 of 38 views) | descriptive |
 | Actuarial, descriptive | binary / multiclass / regression | 0.871 / 0.820 / 0.727 | 0.871 / 0.811 / 0.727 | +0.000 (wins 0 / losses 0 of 7 views); -0.009 (wins 2 / losses 2 of 6 views); +0.000 (wins 0 / losses 0 of 25 views) | descriptive |
 | DEV, 22 families (fresh seeds 17–20) | TRG | -0.1329 | -0.1262 | +0.0067 [-0.0021, +0.0158], Holm p 0.0894, dope_kpi HOLD | FAIL (c1_point_ge_0.020, c2_lb_ge_0.005, c3_holm_p_lt_0.05, c5a_frac_fam_pos_ge_0.30, c5b_max_fam_share_le_0.30) |
 | DEV, contamination check | Δ TRG point estimate | n/a | n/a | +0.0067 → +0.0103 without the 4 contaminated families (seeds +0.0104, +0.0102, +0.0103) | read alongside the DEV row |
-| Held-out actuarial families | families with loss vs v3 | n/a | *pending* | n/a | non-inferiority |
+| Held-out actuarial families | families with loss vs v3 | n/a | 0 / 5 | n/a | non-inferiority |
 
 Evidence:
 - DEV 22-family s17–20: `/home/ubuntu/dope_v4/eval/dev_s17_20/compare_v4b2-k10000_vs_v3.json` sha256 696b77640cc8…
 - DEV 22-family s17–20 decision: `/home/ubuntu/dope_v4/eval/dev_s17_20/decision_v4b2-k10000.json` sha256 77e9be6eb7e5…
 - DEV contamination-adjusted: `/home/ubuntu/dope_v4/eval/dev_s17_20/contam_adjust_v4b2-k10000.json` sha256 38eb332df755…
+- Actuarial v1.1 s1–4: `/home/ubuntu/dope_v4/eval/actuarial_decision_v1_1_s1_4/compare_v4b2-k10000_vs_v3.json` sha256 4cfb29667150…
+- Actuarial v1.1 s1–4 decision: `/home/ubuntu/dope_v4/eval/actuarial_decision_v1_1_s1_4/decision_v4b2-k10000.json` sha256 2fbd27bab428…
 - Descriptive: `xbabe0:~/dope_v4/out/v4b2-k10000_summary.json` sha256 e89d567b3d6b… vs `v3_summary.json` sha256 4ec1b6b473dd…
 
 Notes: a full-arena near-copy screen (v4b2 build) found 4 v4 training tables that are 100% row copies of 4 of the 22 DEV s17–20 tables (uci_student_performance_por, robot_failures_lp, women_clothing_review, football_player_position) plus 5 derived views with partial overlap; v4-A trained on them, v4b2 excludes them. The DEV row above is the pre-registered all-family result; the contamination row recomputes the same paired delta without those 4 families. The descriptive 40-view table includes the 10 training families (in-distribution) and the held-out ones; only the v1.1 decision panel is held out. Multiclass descriptive retention is non-deterministic in `dope eval` (v3 replicate ±0.1 per view), so multiclass deltas there are noise-level.
