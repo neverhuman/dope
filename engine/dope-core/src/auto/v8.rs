@@ -38,6 +38,38 @@ pub enum V8Choice {
     Dse8Neural,
 }
 
+/// Opt-in auto-v8 routing rules for DEV studies. `Margin` (the default) is the shipped rule.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum AutoV8Router {
+    /// DSE8 must beat Format 1 by `SELECTION_MARGIN` in inner CV (no-drop + realism guards).
+    #[default]
+    Margin,
+    /// Prefer DSE8 analytic over Format 1 whenever it fit, was scored and passes the FIT-only
+    /// realism guard (the inner-CV TRG margin and no-drop veto are not required).
+    AnalyticIfReal,
+    /// `AnalyticIfReal` for binary targets only; `Margin` otherwise.
+    AnalyticIfRealBinary,
+}
+
+/// Apply an opt-in router on top of the margin rule's pick. Neural picks are never changed.
+pub fn apply_router(
+    router: AutoV8Router,
+    task_id: u8,
+    pick: V8Choice,
+    p0_scored_real: bool,
+) -> V8Choice {
+    let prefer = match router {
+        AutoV8Router::Margin => false,
+        AutoV8Router::AnalyticIfReal => true,
+        AutoV8Router::AnalyticIfRealBinary => task_id == 1,
+    };
+    if prefer && pick == V8Choice::Format1 && p0_scored_real {
+        V8Choice::Dse8Analytic
+    } else {
+        pick
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct AutoV8Options {
     pub budget: usize,
@@ -49,6 +81,7 @@ pub struct AutoV8Options {
     pub enable_residual_model: bool,
     pub enable_skew_t: bool,
     pub code_tier: u8,
+    pub router: AutoV8Router,
 }
 
 impl Default for AutoV8Options {
@@ -63,6 +96,7 @@ impl Default for AutoV8Options {
             enable_residual_model: true,
             enable_skew_t: false,
             code_tier: 0,
+            router: AutoV8Router::Margin,
         }
     }
 }
@@ -332,12 +366,30 @@ pub(super) fn fit_auto_v8_with_payload_room(
             s0.filter(|_| no_drop(f0.p0, f1_cv.p0) && p0_real),
             sn.filter(|_| no_drop(f0.nn, f1_cv.nn) && nn_real),
         );
+        let margin_pick = pick;
+        let pick = apply_router(
+            opts.router,
+            task_id,
+            pick,
+            p0_ok.is_some() && s0.is_some() && p0_real,
+        );
         let (veto_p0, veto_nn) = (s0.is_some() && !p0_real, sn.is_some() && !nn_real);
-        let note = if veto_p0 || veto_nn {
+        let base = if veto_p0 || veto_nn {
             format!("scored_3way_2fold realism_veto(p0={veto_p0}, nn={veto_nn})")
         } else {
             "scored_3way_2fold".to_string()
         };
+        let f = |v: Option<f64>| v.map_or("na".to_string(), |x| format!("{x:.4}"));
+        let note = format!(
+            "{base} c2st(f1={}, p0={}, nn={}) nodrop(p0={}, nn={}) router={:?} margin_pick={:?}",
+            f(c2st_f1),
+            f(avg_opt(f0.c2st_p0, f1_cv.c2st_p0)),
+            f(avg_opt(f0.c2st_nn, f1_cv.c2st_nn)),
+            no_drop(f0.p0, f1_cv.p0),
+            no_drop(f0.nn, f1_cv.nn),
+            opts.router,
+            margin_pick
+        );
         (pick, s1, s0, sn, note)
     } else if f1_ok.is_some() {
         (
@@ -654,6 +706,22 @@ mod tests {
             Some(0.70 + REALISM_C2ST_MARGIN + 1e-3)
         ));
         assert!(realism_admits(Some(0.90), Some(0.55)));
+        // Opt-in routers only ever move Format 1 to DSE8 analytic, and only when realism passed.
+        use super::{apply_router, AutoV8Router as R};
+        let (f1, p0, nn) = (
+            V8Choice::Format1,
+            V8Choice::Dse8Analytic,
+            V8Choice::Dse8Neural,
+        );
+        for t in 0..3u8 {
+            assert_eq!(apply_router(R::Margin, t, f1, true), f1);
+            assert_eq!(apply_router(R::AnalyticIfReal, t, f1, true), p0);
+            assert_eq!(apply_router(R::AnalyticIfReal, t, f1, false), f1);
+            assert_eq!(apply_router(R::AnalyticIfReal, t, nn, true), nn);
+        }
+        assert_eq!(apply_router(R::AnalyticIfRealBinary, 1, f1, true), p0);
+        assert_eq!(apply_router(R::AnalyticIfRealBinary, 0, f1, true), f1);
+        assert_eq!(apply_router(R::AnalyticIfRealBinary, 2, f1, true), f1);
         assert!(!realism_admits(None, Some(0.5)));
         assert!(!realism_admits(Some(0.5), None));
     }

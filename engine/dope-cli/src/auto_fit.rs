@@ -107,6 +107,11 @@ pub(crate) fn run_fit_v8(
         budget,
         format1,
         enable_trees: !a.no_trees,
+        router: match a.v8_router.as_str() {
+            "analytic-if-real" => dope_core::auto::v8::AutoV8Router::AnalyticIfReal,
+            "analytic-if-real-binary" => dope_core::auto::v8::AutoV8Router::AnalyticIfRealBinary,
+            _ => dope_core::auto::v8::AutoV8Router::Margin,
+        },
         ..Default::default()
     };
     let fitted = fit_dpa1_v8(table, target, &opts, model.as_ref(), mode).map_err(e)?;
