@@ -299,7 +299,16 @@ fn fit_dse8_attempt(
         plan.rank_use,
         z_max,
     );
-    let (linear, mut cur_logits) = fit_linear_v8(&x_unit, &y_sc, opts.task_id, k_eff, &x_syn_probe);
+    let (mut linear, mut cur_logits) =
+        fit_linear_v8(&x_unit, &y_sc, opts.task_id, k_eff, &x_syn_probe);
+    // Tail classes (below the support floor) carry no fitted slope: their logit is a constant
+    // that `calibrate_intercepts_on_packet` sets from a data-free pseudo-count prior.
+    let tail_pos = card.rare_positions();
+    for &c in &tail_pos {
+        if let Some(w) = linear.w.get_mut(c) {
+            w.iter_mut().for_each(|v| *v = 0.0);
+        }
+    }
     let cdf = CdfIntervals::build(&x_unit);
     let row_ord = canonical_row_order(&x_unit);
     let mut tr_rows = Vec::with_capacity(n_fit);
@@ -493,6 +502,6 @@ fn fit_dse8_attempt(
     // budget-surviving X/E/Pr/Tr sections via 512 deterministic synthetic rows!
     let packed = packet::pack_with_code_priority(&pkt, opts.budget_bytes, reserve_code)?;
     let mut final_pkt = unpack_dse8_packet(&packed)?;
-    calibrate_intercepts_on_packet(&mut final_pkt, &y_sc);
+    calibrate_intercepts_on_packet(&mut final_pkt, &y_sc, &tail_pos);
     packet::pack_with_code_priority(&final_pkt, opts.budget_bytes, reserve_code)
 }
