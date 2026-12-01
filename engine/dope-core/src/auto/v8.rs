@@ -8,6 +8,8 @@
 mod folds;
 
 use super::check::{duplicate_groups, MIN_CHECK_GROUPS};
+use super::v7_schema::V7Schema;
+use super::v8_dpa::format_cell;
 use super::SELECTION_MARGIN;
 use crate::compile::{fit as fit_f1, FitOptions};
 use crate::error::{DopeError, Result};
@@ -23,6 +25,9 @@ use serde::Serialize;
 const TRAIN_CAP: usize = 8192;
 const TEST_CAP: usize = 4096;
 const MIN_GAIN: f64 = 1e-9;
+/// FIT-only realism guard: a `DSE8` candidate may replace Format 1 only if its inner-fold C2ST
+/// AUC (synthetic vs held-out FIT half) is at most this much above Format 1's.
+pub const REALISM_C2ST_MARGIN: f64 = 0.08;
 // The r2 recipe only trained on views up to this active width.
 const VALIDATED_NEURAL_WIDTH: usize = 48;
 
@@ -156,6 +161,8 @@ fn raw_to_numeric_inputs(raw: &RawTable, target: usize, schema: &Schema) -> Resu
     Ok((x, y, task_id, row_ids))
 }
 
+/// Format 1 `sample` output (model space: numerics in `[0, 1]`, categorical codes `k / (L - 1)`,
+/// class index targets) -> raw table. Only for Format 1: `DSE8` rows are already in raw units.
 fn decoded_v8_to_raw(schema: &Schema, x: &[Vec<f64>], y: &[f64]) -> RawTable {
     let mut columns: Vec<Vec<String>> = schema
         .features
@@ -178,6 +185,27 @@ fn decoded_v8_to_raw(schema: &Schema, x: &[Vec<f64>], y: &[f64]) -> RawTable {
     let mut headers: Vec<String> = schema.features.iter().map(|f| f.name.clone()).collect();
     headers.push(schema.target.name.clone());
     RawTable { headers, columns }
+}
+
+/// `decode_dse8_rows` output (raw numeric units, categorical level indices `0..L-1`, raw class
+/// values) -> raw table, formatted cell by cell exactly like the served `V8Decoder::write_csv`.
+fn dse8_rows_to_raw(schema: &Schema, x: &[Vec<f64>], y: &[f64]) -> RawTable {
+    let v7 = V7Schema::from_schema(schema);
+    let mut columns: Vec<Vec<String>> = v7
+        .features
+        .iter()
+        .enumerate()
+        .map(|(j, col)| {
+            (0..y.len())
+                .map(|r| format_cell(&col.kind, x[j][r]))
+                .collect()
+        })
+        .collect();
+    columns.push(y.iter().map(|&v| format_cell(&v7.target.kind, v)).collect());
+    RawTable {
+        headers: v7.headers(),
+        columns,
+    }
 }
 
 /// Fit Format 1, `DSE8` analytic P0, and optional `DSE8` neural P1/P2 inside `opts.budget`
@@ -284,23 +312,33 @@ pub(super) fn fit_auto_v8_with_payload_room(
                 dpa_payload_room,
                 sd,
             )
-            .unwrap_or((None, None, None))
+            .unwrap_or_default()
         };
         let f0 = run_fold(&half_a, &half_b, opts.format1.seed);
         let f1_cv = run_fold(&half_b, &half_a, opts.format1.seed ^ 0x2F01_D5E8);
         let avg_opt = |a: Option<f64>, b: Option<f64>| a.zip(b).map(|(x, y)| 0.5 * (x + y));
         let (s1, s0, sn) = (
-            avg_opt(f0.0, f1_cv.0),
-            avg_opt(f0.1, f1_cv.1),
-            avg_opt(f0.2, f1_cv.2),
+            avg_opt(f0.f1, f1_cv.f1),
+            avg_opt(f0.p0, f1_cv.p0),
+            avg_opt(f0.nn, f1_cv.nn),
         );
-        let no_drop = |c0: Option<f64>, c1: Option<f64>| matches!((f0.0, f1_cv.0, c0, c1), (Some(a), Some(b), Some(x), Some(y)) if x >= a - 0.05 && y >= b - 0.05);
+        let no_drop = |c0: Option<f64>, c1: Option<f64>| matches!((f0.f1, f1_cv.f1, c0, c1), (Some(a), Some(b), Some(x), Some(y)) if x >= a - 0.05 && y >= b - 0.05);
+        let c2st_f1 = avg_opt(f0.c2st_f1, f1_cv.c2st_f1);
+        let realism_ok = |c: Option<f64>| realism_admits(c2st_f1, c);
+        let p0_real = realism_ok(avg_opt(f0.c2st_p0, f1_cv.c2st_p0));
+        let nn_real = realism_ok(avg_opt(f0.c2st_nn, f1_cv.c2st_nn));
         let pick = select_v8_candidate(
             s1,
-            s0.filter(|_| no_drop(f0.1, f1_cv.1)),
-            sn.filter(|_| no_drop(f0.2, f1_cv.2)),
+            s0.filter(|_| no_drop(f0.p0, f1_cv.p0) && p0_real),
+            sn.filter(|_| no_drop(f0.nn, f1_cv.nn) && nn_real),
         );
-        (pick, s1, s0, sn, "scored_3way_2fold".to_string())
+        let (veto_p0, veto_nn) = (s0.is_some() && !p0_real, sn.is_some() && !nn_real);
+        let note = if veto_p0 || veto_nn {
+            format!("scored_3way_2fold realism_veto(p0={veto_p0}, nn={veto_nn})")
+        } else {
+            "scored_3way_2fold".to_string()
+        };
+        (pick, s1, s0, sn, note)
     } else if f1_ok.is_some() {
         (
             V8Choice::Format1,
@@ -342,6 +380,13 @@ pub(super) fn fit_auto_v8_with_payload_room(
             note,
         },
     })
+}
+
+/// FIT-only realism guard for switching away from Format 1. A `DSE8` candidate is admissible
+/// only when both inner C2ST AUCs exist and the candidate's is at most `REALISM_C2ST_MARGIN`
+/// above Format 1's. Missing realism evidence keeps Format 1 (fail closed).
+fn realism_admits(c2st_format1: Option<f64>, c2st_candidate: Option<f64>) -> bool {
+    matches!((c2st_format1, c2st_candidate), (Some(f), Some(c)) if c <= f + REALISM_C2ST_MARGIN)
 }
 
 fn admit_neural_packet(bytes: &[u8], fingerprint: [u8; 8]) -> Result<Dse8Packet> {
@@ -389,7 +434,125 @@ fn grouped_two_fold_split(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::single_encoding::v8::{pack_dse8_packet, CodeSectionV8};
+    use crate::single_encoding::v8::{decode_dse8_rows, pack_dse8_packet, CodeSectionV8};
+
+    /// Raw-scale table: an integer feature far outside `[0, 1]`, a 4-level categorical
+    /// feature, and a large-valued numeric target that depends on both.
+    fn raw_scale_table(n: usize) -> RawTable {
+        let (mut c0, mut c1, mut cy) = (Vec::new(), Vec::new(), Vec::new());
+        for r in 0..n {
+            let a = 100.0 + ((r * 37) % 9900) as f64;
+            let k = (r * 7 + r / 13) % 4;
+            c0.push(format!("{a}"));
+            c1.push(["a", "b", "c", "d"][k].to_string());
+            let noise = ((r * 2_654_435_761) % 1000) as f64 - 500.0;
+            cy.push(format!("{}", 1000.0 + 3.0 * a + 4000.0 * k as f64 + noise));
+        }
+        RawTable {
+            headers: vec!["x0".into(), "x1".into(), "y".into()],
+            columns: vec![c0, c1, cy],
+        }
+    }
+
+    fn numeric_range(col: &[String]) -> (f64, f64) {
+        col.iter()
+            .filter_map(|c| c.parse::<f64>().ok())
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                (lo.min(v), hi.max(v))
+            })
+    }
+
+    #[test]
+    fn dse8_fold_rows_keep_raw_units_and_match_served_csv() {
+        let raw = raw_scale_table(600);
+        let opts = AutoV8Options::default();
+        let fitted = crate::auto::v8_dpa::fit_dpa1_v8(
+            &raw,
+            2,
+            &opts,
+            None,
+            crate::auto::V8DpaMode::V8Analytic,
+        )
+        .unwrap();
+        let dpa = crate::auto::container::parse_dpa1(&fitted.bytes).unwrap();
+        let decoder = crate::auto::V8Decoder::open(&dpa, None, false).unwrap();
+        let mut served = Vec::new();
+        decoder
+            .write_csv(None, false, 400, 11, &mut served)
+            .unwrap();
+        let served: Vec<Vec<String>> = csv::Reader::from_reader(served.as_slice())
+            .records()
+            .map(|r| r.unwrap().iter().map(str::to_string).collect())
+            .collect();
+
+        let schema = infer(&raw, 2, &IntakeOptions::default()).unwrap();
+        let dec = decode_dse8_rows(decoder.packet(), None, 400, 11).unwrap();
+        let fold = dse8_rows_to_raw(&schema, &dec.x, &dec.y);
+        assert_eq!(fold.headers, decoder.headers());
+        for (r, row) in served.iter().enumerate() {
+            for (c, cell) in row.iter().enumerate() {
+                assert_eq!(&fold.columns[c][r], cell, "row {r} col {c}");
+            }
+        }
+        // Raw units survive: no second inverse transform inflating values.
+        let (lo0, hi0) = numeric_range(&fold.columns[0]);
+        assert!(lo0 > -5_000.0 && hi0 < 20_000.0, "x0 range {lo0}..{hi0}");
+        let (loy, hiy) = numeric_range(&fold.columns[2]);
+        assert!(loy > -50_000.0 && hiy < 100_000.0, "y range {loy}..{hiy}");
+        // Every level of the L = 4 categorical survives (level_from_code collapsed it to 2).
+        let mut levels = fold.columns[1].clone();
+        levels.sort();
+        levels.dedup();
+        assert_eq!(levels, vec!["a", "b", "c", "d"]);
+        // The Format 1 model-space path must not be used on DSE8 rows: it inflates them.
+        let wrong = decoded_v8_to_raw(&schema, &dec.x, &dec.y);
+        assert!(numeric_range(&wrong.columns[0]).1 > 1e5);
+    }
+
+    #[test]
+    fn score_three_way_scores_dse8_above_the_floor_on_raw_scale_tables() {
+        let raw = raw_scale_table(600);
+        let schema = infer(&raw, 2, &IntakeOptions::default()).unwrap();
+        let (_, _, tid, _) = raw_to_numeric_inputs(&raw, 2, &schema).unwrap();
+        let dse8_opts = Dse8FitOptions {
+            task_id: tid,
+            budget_bytes: 2048,
+            ..Default::default()
+        };
+        let f1_opts = FitOptions {
+            budget: Some(2048),
+            task: Some(schema.task),
+            ..Default::default()
+        };
+        let a: Vec<usize> = (0..600).filter(|r| r % 2 == 0).collect();
+        let b: Vec<usize> = (0..600).filter(|r| r % 2 == 1).collect();
+        let s = folds::score_three_way(
+            &raw, 2, &schema, &a, &b, &f1_opts, &dse8_opts, None, None, 5,
+        )
+        .unwrap();
+        let p0 = s.p0.expect("analytic scored");
+        assert!(
+            p0 > 0.5,
+            "analytic retention {p0} (the double inverse pinned it at -1)"
+        );
+        assert!(s.c2st_f1.is_some() && s.c2st_p0.is_some());
+        assert!(s.nn.is_none() && s.c2st_nn.is_none());
+    }
+
+    #[test]
+    fn realism_guard_fails_closed_and_respects_the_margin() {
+        assert!(realism_admits(
+            Some(0.70),
+            Some(0.70 + REALISM_C2ST_MARGIN - 1e-9)
+        ));
+        assert!(!realism_admits(
+            Some(0.70),
+            Some(0.70 + REALISM_C2ST_MARGIN + 1e-3)
+        ));
+        assert!(realism_admits(Some(0.90), Some(0.55)));
+        assert!(!realism_admits(None, Some(0.5)));
+        assert!(!realism_admits(Some(0.5), None));
+    }
 
     #[test]
     fn verified_width_and_code_are_read_from_the_wire() {

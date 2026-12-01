@@ -59,7 +59,9 @@ impl V8Decoder {
     }
 }
 
-fn format_cell(kind: &V7Kind, value: f64) -> String {
+/// Format one raw-unit decoded value (numeric raw value or categorical level index) as a CSV
+/// cell, exactly as the served decoder writes it.
+pub(crate) fn format_cell(kind: &V7Kind, value: f64) -> String {
     if !value.is_finite() {
         return String::new();
     }

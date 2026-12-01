@@ -19,7 +19,7 @@ use super::packet::Dse8Packet;
 use super::rng_v8::{
     counter_normal, counter_uniform, sample_categorical, STREAM_FACTOR, STREAM_NOISE, STREAM_REGIME,
 };
-use super::scale_v8::V8_MAX_CLASSES;
+use super::scale_v8::{TAIL_CLASS_PSEUDO_COUNT, V8_MAX_CLASSES};
 
 const CAL_SYNTH_ROWS: usize = 512;
 const CAL_SEED: u64 = 0xCA11_B8A7_D5E8_0001;
@@ -358,7 +358,9 @@ pub fn centered_working_resid(
 /// Calibrate `pkt.linear.b` on deterministic synthetic rows decoded from `pkt`'s own X sections
 /// so expected decoded class shares match FIT shares (and regression mean matches FIT mean).
 /// Decode stays 100% row-local and wire length is unchanged!
-pub fn calibrate_intercepts_on_packet(pkt: &mut Dse8Packet, y_sc: &[f64]) {
+/// `tail_pos` lists multiclass tail-class positions (below the support floor, no FIT rows): each
+/// gets the data-free pseudo-count `TAIL_CLASS_PSEUDO_COUNT` instead of an observed count.
+pub fn calibrate_intercepts_on_packet(pkt: &mut Dse8Packet, y_sc: &[f64], tail_pos: &[usize]) {
     let n_fit = y_sc.len();
     let o_dim = pkt.linear.o_dim;
     if n_fit < 4 || o_dim == 0 {
@@ -420,6 +422,11 @@ pub fn calibrate_intercepts_on_packet(pkt: &mut Dse8Packet, y_sc: &[f64]) {
             for &v in y_sc {
                 let c = (v.round() as isize).clamp(0, (o_dim - 1) as isize) as usize;
                 cnts[c] += 1.0;
+            }
+            for &c in tail_pos {
+                if c < o_dim {
+                    cnts[c] = TAIL_CLASS_PSEUDO_COUNT;
+                }
             }
             let tot = cnts.iter().sum::<f64>().max(1.0);
             let pi: Vec<f64> = cnts.iter().map(|&c| (c / tot).max(1e-4)).collect();
