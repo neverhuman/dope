@@ -358,7 +358,10 @@ pub(super) fn fit_auto_v8_with_payload_room(
         );
         let no_drop = |c0: Option<f64>, c1: Option<f64>| matches!((f0.f1, f1_cv.f1, c0, c1), (Some(a), Some(b), Some(x), Some(y)) if x >= a - 0.05 && y >= b - 0.05);
         let c2st_f1 = avg_opt(f0.c2st_f1, f1_cv.c2st_f1);
-        let realism_ok = |c: Option<f64>| realism_admits(c2st_f1, c);
+        // When Format 1 itself produced no inner-fold rows there is nothing to compare realism
+        // against, so the guard does not apply and the margin rule decides (as before R1).
+        let f1_rows = f0.f1_rows && f1_cv.f1_rows;
+        let realism_ok = |c: Option<f64>| realism_gate(f1_rows, c2st_f1, c);
         let p0_real = realism_ok(avg_opt(f0.c2st_p0, f1_cv.c2st_p0));
         let nn_real = realism_ok(avg_opt(f0.c2st_nn, f1_cv.c2st_nn));
         let pick = select_v8_candidate(
@@ -437,6 +440,14 @@ pub(super) fn fit_auto_v8_with_payload_room(
 /// FIT-only realism guard for switching away from Format 1. A `DSE8` candidate is admissible
 /// only when both inner C2ST AUCs exist and the candidate's is at most `REALISM_C2ST_MARGIN`
 /// above Format 1's. Missing realism evidence keeps Format 1 (fail closed).
+fn realism_gate(
+    format1_has_rows: bool,
+    c2st_format1: Option<f64>,
+    c2st_candidate: Option<f64>,
+) -> bool {
+    !format1_has_rows || realism_admits(c2st_format1, c2st_candidate)
+}
+
 fn realism_admits(c2st_format1: Option<f64>, c2st_candidate: Option<f64>) -> bool {
     matches!((c2st_format1, c2st_candidate), (Some(f), Some(c)) if c <= f + REALISM_C2ST_MARGIN)
 }
@@ -706,6 +717,12 @@ mod tests {
             Some(0.70 + REALISM_C2ST_MARGIN + 1e-3)
         ));
         assert!(realism_admits(Some(0.90), Some(0.55)));
+        // No Format 1 fold rows: no comparator, the guard does not apply.
+        assert!(super::realism_gate(false, None, Some(0.97)));
+        assert!(super::realism_gate(false, None, None));
+        // Format 1 rows exist but its C2ST is missing: still fail closed.
+        assert!(!super::realism_gate(true, None, Some(0.5)));
+        assert!(!super::realism_gate(true, Some(0.5), Some(0.7)));
         // Opt-in routers only ever move Format 1 to DSE8 analytic, and only when realism passed.
         use super::{apply_router, AutoV8Router as R};
         let (f1, p0, nn) = (

@@ -30,6 +30,8 @@ pub(super) struct FoldScores {
     pub(super) p0: Option<f64>,
     pub(super) nn: Option<f64>,
     pub(super) c2st_f1: Option<f64>,
+    /// Format 1 produced inner-fold synthetic rows (its fold fit and sample succeeded).
+    pub(super) f1_rows: bool,
     pub(super) c2st_p0: Option<f64>,
     pub(super) c2st_nn: Option<f64>,
 }
@@ -200,6 +202,7 @@ pub(super) fn score_three_way(
         p0: Some(s_p0),
         nn: syn_nn.as_ref().map(|_| s_nn),
         c2st_f1: fold_c2st(&xt, &yt, &syn_f1),
+        f1_rows: syn_f1.is_some(),
         c2st_p0: fold_c2st(&xt, &yt, &syn_p0),
         c2st_nn: fold_c2st(&xt, &yt, &syn_nn),
     })
