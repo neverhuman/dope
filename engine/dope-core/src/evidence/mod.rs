@@ -1,4 +1,4 @@
-//! Pure-Rust FIT-only Rich Evidence Bank (`dope_core::evidence`, frozen by `contracts/evidence-layout-v2.json`; v1 plus target-distribution slots 70..=82).
+//! Pure-Rust FIT-only Rich Evidence Bank (`dope_core::evidence`, frozen by `contracts/evidence-layout-v2-targetdist.json`; v1 plus target-distribution slots 70..=82).
 //!
 //! Pure function of `(FIT rows, schema, tier, seed)`:
 //! - Single-threaded, zero global state, zero per-table caching, deterministic.
@@ -40,7 +40,8 @@ pub const GROUP_DIM: usize = 8;
 pub const GLOB_DIM: usize = 160;
 pub const MAX_CLASSES_EVIDENCE: usize = 8;
 pub const MAX_COLS_EVIDENCE: usize = 256;
-pub const LAYOUT_JSON: &[u8] = include_bytes!("../../../../contracts/evidence-layout-v2.json");
+pub const LAYOUT_JSON: &[u8] =
+    include_bytes!("../../../../contracts/evidence-layout-v2-targetdist.json");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum EvidenceTier {

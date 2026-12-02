@@ -13,7 +13,7 @@
   - **R2:** a data-free decode prior for omitted multiclass levels.
   - **R3:** optional `TAG_FAMILY` (0x0D, 7 B, regression). It picks a mean-preserving non-negative, negative-binomial or hurdle log-normal family by inner KS on FIT rows. Gaussian packets are byte-identical.
   - Opt-in `--v8-router margin|analytic-if-real|analytic-if-real-binary` for DEV studies. The margin rule stays the default.
-- **Evidence layout v2** (`contracts/evidence-layout-v2.json`): target-distribution and landmark glob slots.
+- **Evidence layout v2** (`contracts/evidence-layout-v2-targetdist.json`): target-distribution and landmark glob slots.
   - v1 checkpoints keep these slots zeroed.
   - Unknown layouts fail closed.
 - **v4.0.0 scoreboard** ([`bench/real-world/results/scoreboard/v4.0.0/`](bench/real-world/results/scoreboard/v4.0.0/README.md)): DEV only, six panels including three actuarial.
