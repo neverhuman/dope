@@ -1,6 +1,6 @@
 # auto-v8-fixed: DEV evaluation wave v1 (Neon Ranks 1-3)
 
-**Status: research wave, DEV only. HOLD: no arm passed the pre-registered DEV rule.** This is a new,
+**Status: research waves, DEV only. HOLD: no arm met the pre-registered DEV bar (see Waves 2 and 3 for the one dope_kpi PROMOTE that missed it).** This is a new,
 versioned, pre-registered DEV evaluation (`PREREG.md` here; frozen copies at
 `xbabe2:~/dope_v4/prereg/PREREG_auto_v8_fixed_dev_v1{,.1,.2}.md`). It does **not** replace the official v4c
 result (official_decision_v1_2: v3.0.0 auto-v8 TRG@4x -0.2954, Transfer Score 70.46, v4c = HOLD). Nothing
@@ -83,3 +83,60 @@ R3 on, forced-analytic regression TRG improves from -0.313 to -0.173, and auto-v
   The R2 decode-side tail prior also changes decode output for existing V8 multiclass artifacts whose schema
   has levels omitted from the packet.
 - Merge of the PR. Nothing here is a v4 release.
+
+## Waves 2 and 3 (prereg v2 and v3): fresh DEV panels, router study, R1b
+
+All numbers are from dope_kpi (dope-kpi/v2). Control is `dope-v3.0.0-auto-v8` on the same panel. Weighted arms are
+pooled over seeds s0–s2. Prereg copies: `PREREG_v2.md`, `PREREG_v3.md`. Summaries: `summary_w{2,3}_*.txt`.
+
+### Wave 2 (prereg v2, sha `645b3daa…`)
+
+- **P-ACT `act_train_s41_44`:** official-TRAIN rows only (`arena_train_only`), 19 actuarial families, 176 cells, seeds 41–44.
+- **P-RTR `dev_s45_48`:** v250 DEV arena, 108 cells, seeds 45–48.
+
+| Panel | Arm | TS (v3 control) | ΔTRG vs v3 [95% CI] | Outcome |
+|---|---|---|---|---|
+| P-ACT | R1+R2+R3 (margin) | 67.94 (64.59) | +0.0334 [+0.000, +0.082] | HOLD |
+| P-ACT | router analytic-if-real | 68.51 | +0.0392 [−0.014, +0.096] | HOLD (mlp_delta −0.080) |
+| P-ACT | R3+v4c weights | 67.98 | +0.0339 [−0.009, +0.085] | HOLD |
+| P-ACT | R3+v4b2 weights | 67.33 | +0.0274 [−0.010, +0.075] | HOLD |
+| P-ACT | router + v4c | 69.47 | +0.0488 [−0.003, +0.104] | HOLD |
+| P-RTR | R1+R2+R3 (margin) | 82.38 (84.04) | −0.0166 [−0.054, +0.004] | HOLD |
+| P-RTR | router analytic-if-real | 75.90 | −0.0814 [−0.205, +0.009] | HOLD |
+| P-RTR | router, binary only | 75.06 | −0.0898 [−0.218, +0.002] | HOLD |
+
+R3 helps on P-ACT as expected (regression TRG −0.434 for R1+R2 → −0.378 with R3; v3 −0.434). Nothing passed.
+
+### Router study: why the fix loses binary TRG
+
+- The loss is concentrated in **one table** (`0a64bb31…`, 8 cells on each v250 panel). On those cells Format 1's
+  inner-fold fit or sample fails: Format 1 has no fold rows, so its fold score is −1 and it has no C2ST.
+- The new R1 realism guard failed closed, so it vetoed DSE8 analytic although analytic scored 0.75–1.10 in inner CV.
+  That forced Format 1 where v3 had chosen analytic.
+  - Mean loss gap on dev_s45_48: v3 −0.155 vs fixed −0.082.
+- Always preferring analytic when it passes realism ("analytic-if-real") is **refuted**. On P-RTR the TS falls to 75.9
+  and binary TRG to −0.489, because analytic is much worse on the cells where Format 1 genuinely wins.
+- The guard is only unsound when there is no comparator. **R1b** (commit `964b577a`) makes the guard not apply
+  when Format 1 produced no inner-fold rows in either fold. If Format 1 rows exist but a C2ST is missing, it still
+  fails closed. `--v8-router` stays opt-in and the default is `margin`.
+
+### Wave 3 (prereg v3, sha `50a517e3…`): R1b on two fresh panels, Holm over 3 candidates
+
+| Panel | Arm | TS (v3 control) | ΔTRG vs v3 [95% CI] | Holm p | dope_kpi | Frozen prereg bar |
+|---|---|---|---|---|---|---|
+| P-ACT3 `act_train_s53_56` (176 cells) | R1b weight-free | 64.66 (61.22) | +0.0343 [−0.004, +0.108] | 0.64 | HOLD (mlp −0.007) | HOLD |
+| P-ACT3 | R1b + v4c | 64.33 | +0.0311 [−0.012, +0.108] | 0.64 | HOLD | HOLD |
+| P-ACT3 | R1b + v4b2 | 64.78 | +0.0355 [−0.004, +0.110] | 0.64 | HOLD | HOLD |
+| P-DEV3 `dev_s49_52` (108 cells) | R1b weight-free | 81.12 (80.56) | +0.0056 [0.000, +0.012] | 0.057 | HOLD | HOLD |
+| P-DEV3 | **R1b + v4c** | **81.66** | **+0.0110 [+0.002, +0.021]** | **0.011** | **PROMOTE** | **HOLD** |
+| P-DEV3 | R1b + v4b2 | 81.59 | +0.0103 [0.000, +0.022] | 0.057 | HOLD | HOLD |
+
+- R1b restores binary on P-DEV3: R1 without R1b gave binary −0.251, R1b gives −0.194 (v3 −0.200).
+- R1b is neutral on P-ACT3 (identical outputs), where the one-table failure does not occur.
+- **The one dope_kpi PROMOTE is not a pre-registered win.** Seed-pooled v4c on P-DEV3 clears the contract's own
+  rule (min_delta 0.01, all guards, 3/3 seed signs, mlp_delta +0.001). It misses the frozen bar of ΔTRG ≥ +0.020, and the sign-flip null is
+  not acceptable (false-promote rate 0.0655 > 0.05). The effect is also small: v4c adds only about +0.005 over the weight-free arm.
+- P-ACT3 had the largest point gains, but the CIs include zero and the mlp guard fails for v4c.
+
+Exposure offset (item 3): not done. The flat arena has no column names or exposure role, so a contract could not be
+exercised on DEV. It needs a schema-level `exposure` role or a `--exposure-col` fit option.

@@ -1,0 +1,24 @@
+ARM | TRG@4x [CI] | TS | reg / bin / mc | realism | privacy
+dope-v3.0.0-auto-v8 | -0.1596 [-0.2231, -0.1022] | 84.04 | -0.0906 / -0.2130 / -0.1752 | 0.185185185185 | 0.582175925926
+dope-v3.0.0-v8-analytic | -0.2193 [-0.4092, -0.0761] | 78.07 | -0.1096 / -0.3357 / -0.2126 | 0.222222222222 | 0.511574074074
+afix-v3-auto-v8 | -0.1762 [-0.2291, -0.1325] | 82.38 | -0.0906 / -0.2692 / -0.1687 | 0.185185185185 | 0.596064814815
+afix3-v3-auto-v8 | -0.1762 [-0.2291, -0.1325] | 82.38 | -0.0906 / -0.2692 / -0.1687 | 0.185185185185 | 0.596064814815
+rtr-v3-auto-v8 | -0.2410 [-0.3817, -0.1332] | 75.90 | -0.0777 / -0.4889 / -0.1564 | 0.222222222222 | 0.671296296296
+rtrb-v3-auto-v8 | -0.2494 [-0.3916, -0.1382] | 75.06 | -0.0906 / -0.4889 / -0.1687 | 0.222222222222 | 0.633101851852
+afix3-v4c-s0-auto-v8 | -0.1730 [-0.2264, -0.1291] | 82.70 | -0.0811 / -0.2692 / -0.1687 | 0.185185185185 | 0.596064814815
+rtr-v4c-s0-auto-v8 | -0.2389 [-0.3807, -0.1304] | 76.11 | -0.0713 / -0.4889 / -0.1564 | 0.222222222222 | 0.671296296296
+afix3-v4c-s1-auto-v8 | -0.1730 [-0.2264, -0.1290] | 82.70 | -0.0811 / -0.2692 / -0.1687 | 0.185185185185 | 0.596064814815
+rtr-v4c-s1-auto-v8 | -0.2389 [-0.3807, -0.1304] | 76.11 | -0.0713 / -0.4889 / -0.1564 | 0.222222222222 | 0.671296296296
+afix3-v4c-s2-auto-v8 | -0.1730 [-0.2264, -0.1290] | 82.70 | -0.0810 / -0.2692 / -0.1687 | 0.185185185185 | 0.596064814815
+rtr-v4c-s2-auto-v8 | -0.2388 [-0.3806, -0.1303] | 76.12 | -0.0712 / -0.4889 / -0.1564 | 0.222222222222 | 0.671296296296
+compare_w2_decision.json :: rtr-v3-auto-v8 vs dope-v3.0.0-auto-v8: dTRG -0.0814 [-0.2046, +0.0094] cand -0.2410 (TS 75.90) base -0.1596 (TS 84.04) holm_p 1.0 mlp_d -0.087953163778 real_d 0.037037037037 priv_d 0.08912037037 -> HOLD fails=['ci_low', 'holm_p', 'min_delta', 'task_ci_low', 'mlp_delta']
+compare_w2_decision.json :: rtrb-v3-auto-v8 vs dope-v3.0.0-auto-v8: dTRG -0.0898 [-0.2175, +0.0022] cand -0.2494 (TS 75.06) base -0.1596 (TS 84.04) holm_p 1.0 mlp_d -0.087138602929 real_d 0.037037037037 priv_d 0.050925925926 -> HOLD fails=['ci_low', 'holm_p', 'min_delta', 'task_ci_low', 'mlp_delta']
+compare_w2_decision.json :: afix3-v3-auto-v8 vs dope-v3.0.0-auto-v8: dTRG -0.0166 [-0.0540, +0.0043] cand -0.1762 (TS 82.38) base -0.1596 (TS 84.04) holm_p 1.0 mlp_d -0.087138602929 real_d 0.0 priv_d 0.013888888889 -> HOLD fails=['ci_low', 'holm_p', 'min_delta', 'task_ci_low', 'mlp_delta']
+compare_w2_decision.json :: rtr-v4c vs dope-v3.0.0-auto-v8: dTRG -0.0792 [-0.2025, +0.0122] cand -0.2389 (TS 76.11) base -0.1596 (TS 84.04) holm_p 1.0 mlp_d -0.087953163778 real_d 0.037037037037 priv_d 0.08912037037 -> HOLD fails=['ci_low', 'holm_p', 'min_delta', 'task_ci_low', 'mlp_delta']
+compare_w2_decision.json :: afix3-v4c vs dope-v3.0.0-auto-v8: dTRG -0.0134 [-0.0508, +0.0107] cand -0.1730 (TS 82.70) base -0.1596 (TS 84.04) holm_p 1.0 mlp_d -0.087138602929 real_d 0.0 priv_d 0.013888888889 -> HOLD fails=['ci_low', 'holm_p', 'min_delta', 'task_ci_low', 'mlp_delta']
+compare_w2_r3_increment.json :: afix3-v3-auto-v8 vs afix-v3-auto-v8: dTRG +0.0000 [+0.0000, +0.0000] cand -0.1762 (TS 82.38) base -0.1762 (TS 82.38) holm_p 1.0 mlp_d 0.0 real_d 0.0 priv_d 0.0 -> HOLD fails=['ci_low', 'holm_p', 'min_delta']
+compare_w2_report_afix-v3-auto-v8.json :: afix-v3-auto-v8 vs dope-v3.0.0-auto-v8: dTRG -0.0166 [-0.0540, +0.0043] cand -0.1762 (TS 82.38) base -0.1596 (TS 84.04) holm_p 0.794620537946 mlp_d -0.087138602929 real_d 0.0 priv_d 0.013888888889 -> HOLD fails=['ci_low', 'holm_p', 'min_delta', 'task_ci_low', 'mlp_delta']
+compare_w2_report_dope-v3.0.0-v8-analytic.json :: dope-v3.0.0-v8-analytic vs dope-v3.0.0-auto-v8: dTRG -0.0597 [-0.2287, +0.0787] cand -0.2193 (TS 78.07) base -0.1596 (TS 84.04) holm_p 0.750224977502 mlp_d -0.009424698898 real_d 0.037037037037 priv_d -0.070601851852 -> HOLD fails=['ci_low', 'holm_p', 'min_delta', 'task_ci_low', 'mlp_delta', 'privacy_coverage_delta']
+compare_w2_report_rtrb-v3-auto-v8.json :: rtrb-v3-auto-v8 vs dope-v3.0.0-auto-v8: dTRG -0.0898 [-0.2175, +0.0022] cand -0.2494 (TS 75.06) base -0.1596 (TS 84.04) holm_p 0.97100289971 mlp_d -0.087138602929 real_d 0.037037037037 priv_d 0.050925925926 -> HOLD fails=['ci_low', 'holm_p', 'min_delta', 'task_ci_low', 'mlp_delta']
+compare_w2_router_increment.json :: rtr-v3-auto-v8 vs afix3-v3-auto-v8: dTRG -0.0648 [-0.2075, +0.0195] cand -0.2410 (TS 75.90) base -0.1762 (TS 82.38) holm_p 1.0 mlp_d -0.00081456085 real_d 0.037037037037 priv_d 0.075231481481 -> HOLD fails=['ci_low', 'holm_p', 'min_delta', 'task_ci_low', 'mlp_delta']
+compare_w2_router_increment.json :: rtrb-v3-auto-v8 vs afix3-v3-auto-v8: dTRG -0.0732 [-0.2197, +0.0000] cand -0.2494 (TS 75.06) base -0.1762 (TS 82.38) holm_p 1.0 mlp_d 0.0 real_d 0.037037037037 priv_d 0.037037037037 -> HOLD fails=['ci_low', 'holm_p', 'min_delta', 'task_ci_low']
