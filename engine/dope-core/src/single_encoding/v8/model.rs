@@ -18,6 +18,7 @@ use super::copula_regimes::V8_MAX_RANK;
 use super::packet::Dse8Packet;
 use super::scale_v8::{V8_MAX_CLASSES, V8_MAX_COLS};
 use crate::error::{DopeError, Result};
+use crate::evidence::target_dist::{TD_SLOT0, TD_SLOTS};
 use crate::evidence::{
     Evidence, COL_DIM as EV_COL_DIM, EDGE_DIM as EV_EDGE_DIM, GLOB_DIM as EV_GLOB_DIM,
 };
@@ -37,6 +38,9 @@ pub use super::model_ops::{
 pub const DECODER_CAPABILITY_KEY: &str = "dope_dse8_decoder";
 pub const ACTIVE_RANK_V1: &str = "active-rank-v1";
 pub const DECODER_ACTIVE_RANK_V1: &str = ACTIVE_RANK_V1;
+/// Evidence layout the owner encoder was trained on. Absent: v1, so glob slots 70..=82 are zeroed.
+pub const EVIDENCE_LAYOUT_KEY: &str = "dope_v8_evidence_layout";
+pub const EVIDENCE_LAYOUT_V2: &str = "v2-targetdist";
 
 pub const DEC_COL_DIM: usize = 48;
 pub const DEC_EDGE_DIM: usize = 4;
@@ -68,6 +72,7 @@ pub struct SingleEncV8Weights {
     pub n_dec_layers: usize,
     pub code_dim: usize,
     pub active_rank_v1: bool,
+    pub evidence_layout_v2: bool,
     sha256: [u8; 32],
     owner_enc: Option<OwnerEncoderV8>,
     dec_col_in: Linear,
@@ -147,6 +152,15 @@ impl SingleEncV8Weights {
             (Some(_), _) => {
                 return Err(DopeError::Artifact(
                     "v8 unsupported dope_dse8_decoder capability".into(),
+                ));
+            }
+        };
+        let evidence_layout_v2 = match metadata.get(EVIDENCE_LAYOUT_KEY).map(String::as_str) {
+            None => false,
+            Some(EVIDENCE_LAYOUT_V2) => true,
+            Some(_) => {
+                return Err(DopeError::Artifact(
+                    "v8 unsupported dope_v8_evidence_layout".into(),
                 ));
             }
         };
@@ -256,6 +270,7 @@ impl SingleEncV8Weights {
             n_dec_layers: dec_blocks.len(),
             code_dim,
             active_rank_v1,
+            evidence_layout_v2,
             sha256: Sha256::digest(bytes).into(),
             owner_enc,
             dec_col_in,
@@ -314,7 +329,13 @@ impl SingleEncV8Weights {
         if p == 0 {
             return None;
         }
-        let g_tok = enc.glob_in.forward_vec(&ev.glob);
+        let g_tok = if self.evidence_layout_v2 {
+            enc.glob_in.forward_vec(&ev.glob)
+        } else {
+            let mut g = ev.glob;
+            g[TD_SLOT0..TD_SLOT0 + TD_SLOTS].fill(0.0);
+            enc.glob_in.forward_vec(&g)
+        };
         let mut h = Vec::with_capacity(p);
         for c in 0..p {
             let ci = enc.col_in.forward_vec(&ev.col[c]);
