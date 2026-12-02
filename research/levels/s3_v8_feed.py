@@ -8,7 +8,7 @@ episode itself and nothing row-derived is cached.
 The trainer asks ``provider(step, b)`` for episode ``b`` of optimizer step ``step``; it is ring
 slot ``b`` of that step, so the sampler's batch is exactly ``episodes_per_step`` and its strata
 (which own contiguous slot ranges) keep their quotas. A refused slot (a counted, value-free code)
-is filled with the next slot of the same step that built, cyclically; the stream stays a pure
+aborts before the trainer consumes it; the stream stays a pure
 function of (seed, step) for any producer count, and a resumed run replays it exactly.
 
 Only the rows that enter the loss are capped (``max_loss_fit`` / ``max_loss_qry``, an evenly
@@ -23,6 +23,8 @@ import argparse
 import dataclasses
 import json
 from pathlib import Path
+import fcntl
+import hashlib
 import sys
 import time
 from typing import Any, Sequence
@@ -84,14 +86,9 @@ class FactoryFeed:
         if step != self._step:
             self._finish_step()
             self._step, self._slots = step, {}
-        n = self.episodes_per_step
-        for k in range(n):
-            got = self._slot(step, (b + k) % n)
-            if isinstance(got, dict):
-                break
-        else:
-            raise ef.FactoryError("feed_step_empty")  # every slot of this step was refused
-        self.substituted += int(k > 0)
+        got = self._slot(step, b)
+        if isinstance(got, str):
+            raise ef.FactoryError(f"feed_slot_refused:{got}")
         ep = dict(got)
         _cap_rows(ep, LOSS_KEYS_FIT, self.max_loss_fit)
         _cap_rows(ep, LOSS_KEYS_QRY, self.max_loss_qry)
@@ -148,6 +145,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     split = argv.index("--") if "--" in argv else len(argv)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--arena", required=True)
+    ap.add_argument("--all-real", nargs=3, type=int, metavar=("REG", "BIN", "MULTI"),
+                    help="exact real task slots per microbatch; enables audited rolling checkpoints")
     ap.add_argument("--producers", type=int, default=4)
     ap.add_argument("--producer-cpus", default="", help="comma list, one CPU per producer")
     ap.add_argument("--ahead-steps", type=int, default=2, help="ring look-ahead steps (>= 2)")
@@ -160,12 +159,54 @@ def main(argv: Sequence[str] | None = None) -> int:
                     help="also deduct exact DPA1 header + V7Schema wrapper overhead before DSE8 layout selection")
     ap.add_argument("--reserve-code-bytes", type=int, default=0,
                     help="alias mapping 32/64/128 -> --code-tier 1/2/3 with --reserve-dpa-wrapper")
+    ap.add_argument("--exposure-cap", type=float, default=None,
+                    help="all-real only: per-family visit-rate cap of each stratum relative to regression "
+                         "(sampler default 2.0); needed when a task has far fewer families than regression")
     a = ap.parse_args(argv[:split])
     from . import s3_v8_trainer as tr  # imports torch: only the leader does, never a producer
 
     targs = tr.parse_args(argv[split + 1:])
     out = Path(targs.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    if a.all_real is not None:
+        with (out / ".v4-run.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return _run(a, targs, out, tr)
+    return _run(a, targs, out, tr)
+
+
+def _run(a, targs, out, tr):
+    from .s3_v8_run_state import EpisodeLedger
+    from .s3_episode_native import ffi_path
+    from .s3_flat_corpus import verify
+
+    sampler = {}
+    ledger = None
+    if a.exposure_cap is not None and (a.all_real is None or not a.exposure_cap > 0):
+        raise ValueError("exposure-cap requires all-real and a positive value")
+    if targs.resume and not (out / "latest.pt").is_file():
+        raise FileNotFoundError("resume requires latest.pt")
+    if a.all_real is not None:
+        if not targs.resume and (out / "latest.pt").exists():
+            raise ValueError("existing checkpoint requires --resume")
+        if min(a.all_real) < 0 or sum(a.all_real) != targs.episodes_per_step:
+            raise ValueError("all-real quotas must sum to episodes-per-step")
+        if targs.prior_mix_prob or targs.ckpt_every or targs.save_every <= 0 or targs.sync_dir:
+            raise ValueError("all-real requires a real feed, positive save cadence and independent rolling checkpoints")
+        if targs.grad_accum_steps <= 0:
+            raise ValueError("grad-accum-steps must be positive")
+        sampler.update(all_real=True, quotas=(*a.all_real, 0, 0))
+        if a.exposure_cap is not None:
+            sampler.update(exposure_cap=float(a.exposure_cap))
+        runtime = {"out_dir", "run_name", "resume", "stop_at_step", "max_wall_s", "save_every"}
+        identity = dict(arena=verify(a.arena), quotas=a.all_real,
+                        limits=[a.max_loss_fit, a.max_loss_qry], normalized_only=a.normalized_only,
+                        reservation=[a.code_tier, a.reserve_code_bytes, a.reserve_dpa_wrapper],
+                        ffi=hashlib.sha256(ffi_path().read_bytes()).hexdigest(),
+                        trainer={k: v for k, v in vars(targs).items() if k not in runtime})
+        if a.exposure_cap is not None:
+            identity["exposure_cap"] = float(a.exposure_cap)
+        ledger = EpisodeLedger(identity)
     done = 0
     if getattr(targs, "resume", False) and (out / "latest.pt").is_file():
         import torch
@@ -180,12 +221,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         reserve_dpa = True
     spec = v8_factory_spec(a.arena, targs.seed, targs.episodes_per_step, budget=int(targs.budget_bytes),
                            normalized_only=a.normalized_only, code_tier=code_tier,
-                           reserve_dpa_wrapper=reserve_dpa)
+                           reserve_dpa_wrapper=reserve_dpa, **sampler)
     with FactoryFeed(spec, targs.episodes_per_step, a.producers, start_step=start, cpus=cpus,
                      max_loss_fit=a.max_loss_fit, max_loss_qry=a.max_loss_qry,
                      ahead_steps=int(a.ahead_steps), log_path=out / "feed.jsonl") as feed:
-        result = tr.train_v8(targs, episode_provider=feed)
+        result = tr.train_v8(targs, episode_provider=feed, ledger=ledger)
         result["feed"] = feed.stats()
+        if ledger is not None:
+            result["feed"].update(consumed=len(ledger.records), tasks=dict(ledger.tasks),
+                                  families=dict(ledger.families))
     (out / "feed-summary.json").write_text(json.dumps(result["feed"], indent=2, sort_keys=True, default=str))
     print(json.dumps({k: v for k, v in result.items() if k != "last_metrics"}, default=str))
     return 0

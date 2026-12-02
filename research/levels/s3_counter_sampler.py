@@ -91,6 +91,7 @@ class SamplerConfig:
     max_attempts: int = 4
     arena: str = ""
     families: str = ""
+    all_real: bool = False
 
 
 @dataclass(frozen=True)
@@ -172,9 +173,16 @@ class CounterSampler:
         ptr, tables = index.members()
         self.strata = [_Stratum(name, sid, np.flatnonzero(self.family_home == sid), ptr, tables)
                        for sid, name in enumerate(TASKS)]
+        if cfg.all_real:
+            self.strata = []
+            for sid, name in enumerate(TASKS):
+                ptr, tables = index.members(index.task == sid)
+                self.strata.append(_Stratum(name, sid, np.flatnonzero(np.diff(ptr)), ptr, tables))
         sw_ptr, sw_tables = index.members(index.n_cols >= cfg.swap_min_cols)
         self.strata.append(_Stratum("target_swap", 3, np.flatnonzero(np.diff(sw_ptr) > 0), sw_ptr, sw_tables))
         self.prior_tasks = self._allocate()
+        if cfg.all_real and (self.prior_tasks or self.strata[-1].quota):
+            raise SamplerError("all_real_quotas_infeasible")
         self._memo: dict[tuple[int, int, int, int], np.ndarray] = {}
 
     def _allocate(self) -> list[str | None]:
@@ -288,6 +296,8 @@ class CounterSampler:
         cfg, ix = self.cfg, self.index
         vs = key64("view", seed, step, slot, attempt)
         ratio = round(cfg.split_ratio_lo + (cfg.split_ratio_hi - cfg.split_ratio_lo) * unit(vs, _U_RATIO), 6)
+        if cfg.all_real and table < 0:
+            raise SamplerError("all_real_slot_exhausted")
         if table < 0:
             kind, fam, fam_id = "scm_prior", -1, f"scm:{vs:016x}"
             task = hint or _pick(cfg.prior_task_weights, unit(vs, _U_TASK))

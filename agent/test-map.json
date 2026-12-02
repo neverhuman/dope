@@ -4248,6 +4248,10 @@
       "command": "PYTHONPATH=. python3 -m pytest -q research/levels/tests/test_v8_losses.py",
       "purpose": "verify finite V8 KPI-aligned training losses, Gumbel-Rao K=4, FSQ STE, and PCGrad-Lite conflict projection"
     },
+    "research/levels/s3_v8_run_state.py": {
+      "command": "python3 -B -m pytest -q research/levels/tests/test_s3_v8_feed.py",
+      "purpose": "verify trainer ledger replay, refusal and atomic EMA checkpoint retention"
+    },
     "research/levels/s3_v8_trainer.py": {
       "command": "PYTHONPATH=. python3 -m pytest -q research/levels/tests/test_s3_v8_launch_gate.py",
       "purpose": "verify 20-step SingleEncV8 launch gate, exact save/resume, SafeTensors export, and Rust round-trip"

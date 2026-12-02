@@ -1041,6 +1041,7 @@
     "research/levels/v8_single_encoding.py": "external-evidence",
     "research/levels/s3_v8_priors.py": "external-evidence",
     "research/levels/s3_v8_losses.py": "external-evidence",
+    "research/levels/s3_v8_run_state.py": "external-evidence",
     "research/levels/s3_v8_trainer.py": "external-evidence",
     "research/levels/s3_v8_eval.py": "external-evidence",
     "research/levels/tests/test_fp0_loop.py": "external-evidence",
