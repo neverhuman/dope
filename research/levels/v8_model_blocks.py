@@ -121,6 +121,7 @@ def export_v8_safetensors_dict(
     dtype: str = "f32",
     decoder_capability: str | None = "active-rank-v1",
     assert_zero_delta_w: bool = False,
+    evidence_layout: str = "v1",
 ) -> Path:
     """Export canonical F32 or BF16 `rank <= 2` HF SafeTensors readable by Rust `SingleEncV8Weights`."""
     dt = dtype.lower()
@@ -151,6 +152,11 @@ def export_v8_safetensors_dict(
     if decoder_capability is not None:
         cap = str(decoder_capability)
         header["__metadata__"] = {"dope_dse8_decoder": cap}
+    if evidence_layout == "v2":
+        header.setdefault("__metadata__", {})["dope_v8_evidence_layout"] = "v2-targetdist"
+    elif evidence_layout != "v1":
+        raise ValueError(f"unsupported evidence_layout {evidence_layout!r}")
+    if decoder_capability is not None:
         if cap == "active-rank-v1":
             # 1-byte U8 guard tensor refused by v3.0.0 F32-only SafeTensors loaders.
             tensors["__dope_dse8_decoder_active_rank_v1__"] = ("U8", [1], b"\x01")
