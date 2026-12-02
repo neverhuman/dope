@@ -1021,6 +1021,7 @@
     "models/single-enc-v7/": "rust-core",
     "engine/dope-ffi/": "rust-core",
     "contracts/evidence-layout-v1.json": "rust-core",
+    "contracts/evidence-layout-v2.json": "rust-core",
     "engine/dope-core/src/evidence/": "rust-core",
     "engine/dope-core/src/single_encoding/v8/": "rust-core",
     "engine/dope-core/src/auto/v8.rs": "rust-core",
