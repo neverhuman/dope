@@ -1,5 +1,12 @@
 # Changelog
 
+## Engine 4.0.1 - 2026-12-02
+
+- **Supersedes the unreleased 4.0.0 tag.** `dope-engine-v4.0.0` was pushed but never published: its signed-release job failed on `dope-cli` `release_policy::engine_release_preflight_refuses_bad_v8_weights_overrides_before_cargo`, which inherited the job's `ENGINE_RELEASE_TAG` and so saw `override_forbidden_on_tag` instead of `override_missing`.
+- **Fix:** the test now removes `ENGINE_RELEASE_TAG` before each preflight run (#432). No engine behavior change.
+- **Same model, same weights, same results as 4.0.0:** `models/single-enc-v8/` is unchanged (sha256 `d28ee2361f2ce3d07800ee5cac38d540aeec2c2a804693cb64871b190058b79e`), and the v4.0.0 scoreboard and white-paper sections describe this release. Scientific status stays HOLD under the frozen v4 pre-registration bar.
+- Version bump only: `engine/Cargo.toml` and `engine/Cargo.lock`.
+
 ## Engine 4.0.0 - 2026-12-02
 
 - **Learned `SingleEncV8` weights ship for the first time.**

@@ -614,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "dope-arena"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "clap",
  "csv",
@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "dope-cli"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "clap",
  "dope-core",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "dope-core"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "brotli",
  "candle-core",
@@ -657,7 +657,7 @@ dependencies = [
 
 [[package]]
 name = "dope-ffi"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "dope-core",
 ]
@@ -673,7 +673,7 @@ dependencies = [
 
 [[package]]
 name = "dope-probes"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "brotli",
  "clap",
