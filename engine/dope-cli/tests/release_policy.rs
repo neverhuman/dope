@@ -507,7 +507,8 @@ fn engine_release_preflight_refuses_bad_v8_weights_overrides_before_cargo() {
         let mut cmd = Command::new("/bin/bash");
         cmd.arg(root().join("ops/ci/engine-release.sh"))
             .arg(&out_dir)
-            .env("PATH", &path_env);
+            .env("PATH", &path_env)
+            .env_remove("ENGINE_RELEASE_TAG");
         for (k, v) in extra {
             cmd.env(k, v);
         }
