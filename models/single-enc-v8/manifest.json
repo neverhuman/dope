@@ -1,0 +1,18 @@
+{
+  "schema": "dope.single-enc-v8-weights/v1",
+  "file": "model.safetensors",
+  "bytes": 5709562,
+  "sha256": "d28ee2361f2ce3d07800ee5cac38d540aeec2c2a804693cb64871b190058b79e",
+  "arch": "single_enc_v8",
+  "variant": "v4c k10000 seed 1",
+  "variant_description": "SingleEncV8 checkpoint v4c-s1-k10000 (all-real v4c curriculum, 10000 updates, DiLoCo-averaged replicas); SafeTensors metadata dope_dse8_decoder=active-rank-v1, dope_v8_evidence_layout=v2-targetdist",
+  "source_checkpoint": "v4c-s1-k10000.safetensors",
+  "source_sha256": "d28ee2361f2ce3d07800ee5cac38d540aeec2c2a804693cb64871b190058b79e",
+  "dtype": "F32 (+U8 fingerprint)",
+  "evidence_layout": "v2-targetdist",
+  "decoder": "active-rank-v1",
+  "selection": "seed with the highest TS among the three v4c seeds on both wave-3 DEV panels (dev_s49_52 and act_train_s53_56); DEV only",
+  "decision_record": "bench/real-world/results/scoreboard/v4.0.0/README.md",
+  "status": "release: v4.0.0 learned weights for dope fit --format auto-v8 --v8-weights; scientific status HOLD under the frozen v4 pre-registration bar (see decision record)",
+  "consumers": "dope fit --format auto-v8|v8 --v8-weights models/single-enc-v8/model.safetensors; packaged by ops/ci/engine-release.sh as dope-v8-weights.safetensors"
+}

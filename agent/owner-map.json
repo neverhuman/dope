@@ -1069,7 +1069,8 @@
     "docs/whitepaper-v3/scripts/build_arxiv_bundle.sh": "governance",
     "examples/v3-quickstart/": "rust-core",
     "ops/merge_guard/repo_hygiene.rs": "governance",
-    "ops/merge_guard/repo_hygiene_tests.rs": "governance"
+    "ops/merge_guard/repo_hygiene_tests.rs": "governance",
+    "models/single-enc-v8/": "rust-core"
   },
   "workspace": "dope"
 }

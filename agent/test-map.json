@@ -4363,6 +4363,10 @@
     "ops/merge_guard/repo_hygiene_tests.rs": {
       "command": "cargo test --manifest-path ops/merge_guard/Cargo.toml --target-dir target --locked --bin repo-hygiene",
       "purpose": "verify unit and live repository tests for pure-Rust repo-hygiene checker"
+    },
+    "models/single-enc-v8/": {
+      "command": "cargo test --manifest-path engine/Cargo.toml --locked -p dope-cli --test v8_weights_installer_policy --test release_policy",
+      "purpose": "verify the v4.0.0 SingleEncV8 weights manifest schema, digest and byte length and their packaging and attested install policy"
     }
   },
   "workspace": "dope"
