@@ -46,9 +46,6 @@ from research.levels.v8_packet import (
 )
 
 
-TD_SLOT0, TD_SLOTS = 70, 13  # evidence-layout-v2 target-distribution block
-
-
 class SingleEncV8(nn.Module):
     """Pre-bottleneck Owner Evidence Encoder + Source-free Receiver Decoder (`SingleEncV8`)."""
 
@@ -61,13 +58,8 @@ class SingleEncV8(nn.Module):
         code_dim: int = DEC_CODE_DIM,
         with_owner_encoder: bool = True,
         ff_mult: int = 2,
-        evidence_layout: str = "v1",
     ) -> None:
         super().__init__()
-        if evidence_layout not in ("v1", "v2"):
-            raise ValueError(f"evidence_layout must be 'v1' or 'v2', got {evidence_layout!r}")
-        # v1 weights never saw glob slots 70..82 (target distribution + landmarks); zero them, as Rust does.
-        self.evidence_layout = evidence_layout
         if code_dim < 64 or code_dim % 2 != 0:
             raise ValueError(
                 f"code_dim must be an even integer >= 64 (native wire Tiers 1/2/3: 64/128/256), got {code_dim}"
@@ -149,9 +141,6 @@ class SingleEncV8(nn.Module):
                 torch.zeros(B, self.code_dim, device=ev_col.device, dtype=ev_col.dtype),
                 torch.zeros(B, self.d_model, device=ev_col.device, dtype=ev_col.dtype),
             )
-        if self.evidence_layout == "v1":
-            ev_glob = ev_glob.clone()
-            ev_glob[..., TD_SLOT0 : TD_SLOT0 + TD_SLOTS] = 0.0
         g_tok = self.enc_glob_in(ev_glob)  # [B, D]
         h = self.enc_col_in(ev_col) + g_tok[:, None, :]
         if col_mask is not None:
@@ -492,7 +481,6 @@ class SingleEncV8(nn.Module):
             dtype=dtype,
             decoder_capability=decoder_capability,
             assert_zero_delta_w=assert_zero_delta_w,
-            evidence_layout=self.evidence_layout,
         )
 
 
