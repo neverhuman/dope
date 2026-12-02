@@ -43,6 +43,9 @@ for required in \
   "$WP/dope-v3.bbl" \
   "$WP/generated/v3-macros.tex" \
   "$WP/budget/data.tex" \
+  "$WP/v4/v4-release.tex" \
+  "$WP/v4/v4-results-table.tex" \
+  "$WP/v4/v4-plot-data.tex" \
   "$WP/examples/install.bash" \
   "$WP/examples/toy-run.bash" \
   "$WP/examples/own-csv.bash" \
@@ -56,11 +59,12 @@ done
 STAGE_PARENT=$(mktemp -d "${TMPDIR:-/tmp}/dope-arxiv-stage.XXXXXX")
 trap 'rm -rf -- "$STAGE_PARENT"' EXIT
 STAGE="$STAGE_PARENT/arxiv"
-mkdir -p "$STAGE/generated" "$STAGE/budget" "$STAGE/data/addendum-k" "$STAGE/data/addendum-h" "$STAGE/examples"
+mkdir -p "$STAGE/generated" "$STAGE/budget" "$STAGE/data/addendum-k" "$STAGE/data/addendum-h" "$STAGE/examples" "$STAGE/v4"
 
 cp "$WP/dope-v3.tex" "$STAGE/dope-v3.tex"
 cp "$WP/dope-v3.bbl" "$STAGE/dope-v3.bbl"
 cp "$WP/generated/v3-macros.tex" "$STAGE/generated/v3-macros.tex"
+cp "$WP/v4/v4-release.tex" "$WP/v4/v4-results-table.tex" "$WP/v4/v4-plot-data.tex" "$STAGE/v4/"
 cp "$WP/examples/install.bash" "$STAGE/examples/install.bash"
 cp "$WP/examples/toy-run.bash" "$STAGE/examples/toy-run.bash"
 cp "$WP/examples/own-csv.bash" "$STAGE/examples/own-csv.bash"
