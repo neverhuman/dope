@@ -1,4 +1,4 @@
-% D.O.P.E.: Downstream Objective-Preserving Encoding -- release v3.0.0
+% D.O.P.E.: Downstream Objective-Preserving Encoding -- release v3.0.0, updated for engine release v4.0.0
 \pdfoutput=1  % arXiv: build with pdfLaTeX
 % Single-file source. Build with:  pdflatex dope-v3.tex  (three passes; no BibTeX run needed)
 % Every figure is drawn in TikZ/pgfplots from values read out of the v3.0.0 receipts
@@ -504,10 +504,11 @@ Label shuffle & $-$16.4 {\color{sub}[$-$26.9, $-$6.3]} & $-$16.4 & $-$23.5 & $-$
 16,384 & 84.4 $[76.5,\,92.4]$ & 0 & 73.4 $[58.7,\,87.4]$ & 235\\
 }
 \input{generated/v3-macros}
+\newcommand{\VFourRelease}{4.0.0}% engine release this edition is updated for
 \input{budget/data}
 \hypersetup{pdftitle={D.O.P.E.: Downstream Objective-Preserving Encoding},
   pdfauthor={Jepson Taylor, Ricky Ray Butler, Jordan Morrow, Alton Alexander, Jordan Hildebrandt, and Besterlyne Jirongo},
-  pdfsubject={A training set in \VThree{BudgetBytes} bytes: release \VThree{ReleaseVersion} technical report},
+  pdfsubject={A training set in \VThree{BudgetBytes} bytes: release \VThree{ReleaseVersion} technical report, updated for engine release \VFourRelease},
   pdfkeywords={synthetic tabular data, generative compression, Transfer Score, meta-features, landmarking, tabular foundation models}}
 \begin{document}
 % ---- title page ---------------------------------------------------------------------
@@ -523,6 +524,8 @@ Label shuffle & $-$16.4 {\color{sub}[$-$26.9, $-$6.3]} & $-$16.4 & $-$23.5 & $-$
 Jordan Morrow\hspace{1.6em}Alton Alexander\hspace{1.6em}Jordan Hildebrandt\hspace{1.6em}Besterlyne Jirongo\par}
 \vspace{4pt}
 {\fontsize{9.8}{12}\selectfont\color{ink}NEVERHUMAN Research\par}
+\vspace{2pt}
+{\fontsize{8.6}{11}\selectfont\color{ink}Updated for engine release \VFourRelease: results against the previous release (Section~\ref{sec:v4}) and actuarial tables (Section~\ref{sec:actuarial})\par}
 \vspace{3pt}
 {\fontsize{8.6}{11}\selectfont\color{sub}\textsuperscript{$\ast$}Primary authors.\hspace{1.2em}Code and receipts: \href{https://github.com/neverhuman/dope}{\texttt{github.com/neverhuman/dope}}\par}
 \end{center}
@@ -1929,6 +1932,7 @@ DOPE scores every cell. TVAE fails \VThree{TvaeFailed} of \VThree{TvaeCells} cel
 \caption{\ct{Testing vendors on a table that never leaves.} The owner compiles the table where it lives, reviews the artifact and releases it under its own rules. Vendors train on rows sampled from the artifact and return fitted models, which the owner scores on real held-out rows. The artifact is derived data: whether it may cross is the owner's decision (\S\ref{sec:why}).}
 \label{fig:firewall}
 \end{figure*}
+\input{v4/v4-release}
 % =============================================================================
 \section{Why it matters: data behind firewalls}\label{sec:why}
 The tables that matter most are the least mobile. Patient records governed by HIPAA, bank and insurance ledgers, student files, network and sensor logs: each sits inside controls that turn ``send us a sample'' into a legal project. Three costs follow. Buyers choose models on public benchmarks that resemble nothing they own. Builders of new methods tune on the same few open tables and learn late, or never, how those methods behave on the data they were meant for. And an organization's own teams can wait a long time for access to data the organization already holds.
@@ -1974,7 +1978,7 @@ The path from here is concrete. A packet is a short list of bounded statistics, 
 
 \runin{Privacy} Storing no source rows and clipping marginals at a support floor are design properties. The privacy gate is an empirical audit (distance to closest record, a distance-based membership-inference attack, exact copies) of the rows scored. It is neither differential privacy~\cite{dwork2006calibrating} nor HIPAA de-identification, and passing it does not rule out other attacks~\cite{stadler2022groundhog}.
 
-\runin{Learned refinement} The release ships no learned \cli{DSE8} checkpoint. The pilot of \S\ref{sec:training} compares a corrected objective run to \TrainingValue{corrected_steps} updates with a control stopped at \TrainingValue{control_steps}, so late-training comparisons cannot isolate the objective from the number of updates, and its run configurations are bound by hash but not published.
+\runin{Learned refinement} Release \VThree{ReleaseVersion} ships no learned \cli{DSE8} checkpoint (release \VFourRelease{} does; Section~\ref{sec:v4}). The pilot of \S\ref{sec:training} compares a corrected objective run to \TrainingValue{corrected_steps} updates with a control stopped at \TrainingValue{control_steps}, so late-training comparisons cannot isolate the objective from the number of updates, and its run configurations are bound by hash but not published.
 
 \runin{Uncertified release} These numbers come from the published engine binary. That release has not passed the repository's certification gates.
 
