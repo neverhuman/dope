@@ -16,7 +16,9 @@ use super::marginals::MarginalColV8;
 use super::nominal::NominalGroupV8;
 use super::planner::{DSE8_CRC_BYTES, DSE8_HEADER_BYTES, TLV_HDR_BYTES};
 use super::scale_v8::ScaleCardV8;
-use super::target_v8::{CodeSectionV8, Effect1DV8, LinearSectionV8, PairIntV8, ResidSectionV8};
+use super::target_v8::{
+    CodeSectionV8, Effect1DV8, LinearSectionV8, PairIntV8, ResidSectionV8, V8_MAX_RESID_COLS,
+};
 use super::trees_v8::{TreesSectionV8, V8_TREE_WIRE_BYTES};
 use crate::artifact::format2::crc32_ieee;
 use crate::error::{DopeError, Result};
@@ -400,4 +402,36 @@ pub fn truncate_dse8_packet(bytes: &[u8], target_budget: usize) -> Result<Vec<u8
         return Ok(bytes.to_vec());
     }
     pack_dse8_packet(&pkt, target_budget)
+}
+
+/// Decode a `TAG_RESID` payload (inverse of `encode_resid_section`).
+pub(super) fn decode_resid_section(pl: &[u8], p_eff: usize) -> Result<ResidSectionV8> {
+    let bad = || DopeError::Artifact("dse8 bad resid section".into());
+    if pl.is_empty() {
+        return Ok(ResidSectionV8::default());
+    }
+    let k = pl[0] as usize;
+    if k > V8_MAX_RESID_COLS || pl.len() != 1 + 2 * k + 5 {
+        return Err(bad());
+    }
+    let mut cols = Vec::with_capacity(k);
+    let mut log_sd_w = Vec::with_capacity(k);
+    for i in 0..k {
+        let col = pl[1 + 2 * i];
+        if col as usize >= p_eff {
+            return Err(bad());
+        }
+        cols.push(col);
+        log_sd_w.push((pl[2 + 2 * i] as i8) as f32 / 100.0);
+    }
+    let mut q5 = [0.0f32; 5];
+    let base = 1 + 2 * k;
+    for i in 0..5 {
+        q5[i] = (pl[base + i] as i8) as f32 / 100.0;
+    }
+    Ok(ResidSectionV8 {
+        cols,
+        log_sd_w,
+        q5_resid: q5,
+    })
 }
