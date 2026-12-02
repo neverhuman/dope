@@ -4168,7 +4168,7 @@
       "command": "cargo test --manifest-path engine/Cargo.toml --locked -p dope-core --test evidence_v8",
       "purpose": "bind frozen dope.evidence-layout/v1 SHA-256, zero-cache FIT-only masks, and 128/16/16/4/8/160 dimensions to pure Rust evidence::extract"
     },
-    "contracts/evidence-layout-v2.json": {
+    "contracts/evidence-layout-v2-targetdist.json": {
       "command": "cargo test --manifest-path engine/Cargo.toml --locked -p dope-core --test evidence_targetdist",
       "purpose": "verify dope.evidence-layout/v2 target-distribution glob slots 70..82: parity with the NumPy reference, affine and row-order invariance, and evidence::extract wiring"
     },
