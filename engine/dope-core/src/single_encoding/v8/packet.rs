@@ -11,11 +11,14 @@
 //! - Trailing 4-byte `crc32_ieee` covering every preceding byte.
 
 use super::copula_regimes::{RegimesSectionV8, V8_MAX_RANK};
+use super::family_v8::TargetFamilyV8;
 use super::marginals::MarginalColV8;
 use super::nominal::NominalGroupV8;
 use super::planner::{DSE8_CRC_BYTES, DSE8_HEADER_BYTES, TLV_HDR_BYTES};
 use super::scale_v8::ScaleCardV8;
-use super::target_v8::{CodeSectionV8, Effect1DV8, LinearSectionV8, PairIntV8, ResidSectionV8};
+use super::target_v8::{
+    CodeSectionV8, Effect1DV8, LinearSectionV8, PairIntV8, ResidSectionV8, V8_MAX_RESID_COLS,
+};
 use super::trees_v8::{TreesSectionV8, V8_TREE_WIRE_BYTES};
 use crate::artifact::format2::crc32_ieee;
 use crate::error::{DopeError, Result};
@@ -55,6 +58,8 @@ pub const TAG_TREES: u8 = 0x09;
 pub const TAG_RESID: u8 = 0x0A;
 pub const TAG_CODE: u8 = 0x0B;
 pub const TAG_WEIGHTS_FP: u8 = 0x0C;
+/// Mean-preserving regression target family (absent = Gaussian).
+pub const TAG_FAMILY: u8 = 0x0D;
 
 #[derive(Clone, Debug)]
 pub struct Dse8Header {
@@ -88,6 +93,7 @@ pub struct Dse8Packet {
     pub resid_model: ResidSectionV8,
     pub code: CodeSectionV8,
     pub weights_fp: Option<[u8; 8]>,
+    pub family: TargetFamilyV8,
 }
 
 fn push_tlv(buf: &mut Vec<u8>, tag: u8, payload: &[u8]) {
@@ -244,9 +250,20 @@ pub(super) fn pack_with_code_priority(
         0
     };
 
+    let family_b = if pkt.header.task_id == 0 && !pkt.family.is_gaussian() {
+        pkt.family.encode_bytes()
+    } else {
+        Vec::new()
+    };
+    let family_overhead = if family_b.is_empty() {
+        0
+    } else {
+        TLV_HDR_BYTES + family_b.len()
+    };
     let mandatory_bytes: usize = DSE8_HEADER_BYTES
         + DSE8_CRC_BYTES
         + fp_overhead
+        + family_overhead
         + sections
             .iter()
             .map(|(_, p)| TLV_HDR_BYTES + p.len())
@@ -343,6 +360,9 @@ pub(super) fn pack_with_code_priority(
     } else {
         final_flags &= !FLAG_HAS_NEURAL_ENCODER;
     }
+    if !family_b.is_empty() {
+        sections.push((TAG_FAMILY, family_b));
+    }
 
     let mut buf = Vec::with_capacity(budget_bytes);
     buf.extend_from_slice(DSE8_MAGIC);
@@ -382,4 +402,36 @@ pub fn truncate_dse8_packet(bytes: &[u8], target_budget: usize) -> Result<Vec<u8
         return Ok(bytes.to_vec());
     }
     pack_dse8_packet(&pkt, target_budget)
+}
+
+/// Decode a `TAG_RESID` payload (inverse of `encode_resid_section`).
+pub(super) fn decode_resid_section(pl: &[u8], p_eff: usize) -> Result<ResidSectionV8> {
+    let bad = || DopeError::Artifact("dse8 bad resid section".into());
+    if pl.is_empty() {
+        return Ok(ResidSectionV8::default());
+    }
+    let k = pl[0] as usize;
+    if k > V8_MAX_RESID_COLS || pl.len() != 1 + 2 * k + 5 {
+        return Err(bad());
+    }
+    let mut cols = Vec::with_capacity(k);
+    let mut log_sd_w = Vec::with_capacity(k);
+    for i in 0..k {
+        let col = pl[1 + 2 * i];
+        if col as usize >= p_eff {
+            return Err(bad());
+        }
+        cols.push(col);
+        log_sd_w.push((pl[2 + 2 * i] as i8) as f32 / 100.0);
+    }
+    let mut q5 = [0.0f32; 5];
+    let base = 1 + 2 * k;
+    for i in 0..5 {
+        q5[i] = (pl[base + i] as i8) as f32 / 100.0;
+    }
+    Ok(ResidSectionV8 {
+        cols,
+        log_sd_w,
+        q5_resid: q5,
+    })
 }

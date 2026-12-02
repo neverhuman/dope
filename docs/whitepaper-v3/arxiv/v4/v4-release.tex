@@ -1,0 +1,50 @@
+% =============================================================================
+% Release 4.0.0 update. Numbers in tables and the figure come from generated files
+% (v4-results-table.tex, v4-plot-data.tex) written from the dope_kpi receipts under
+% bench/real-world/results/scoreboard/v4.0.0/; prose numbers are quoted from that table.
+% =============================================================================
+\section{Release 4.0.0: results against v3.0.0}\label{sec:v4}
+Engine release 4.0.0 keeps the encoder of Section~\ref{sec:encoder} and the 2,048-byte budget, and changes four things. \runin{R1, raw-unit fold scoring} The inner two-fold check now scores \cli{DSE8} fold rows in the table's raw units, as Format~1 rows are scored, and a FIT-only realism guard lets a \cli{DSE8} candidate replace Format~1 only when its inner-fold C2ST AUC is at most 0.08 above Format~1's; missing evidence keeps Format~1. \runin{R1b, comparator-free cells} When Format~1 produced no inner-fold rows there is nothing to compare against, so the realism guard no longer vetoes the margin rule there. This removed the binary losses that R1 alone showed on one development table. \runin{R2, rare multiclass levels} Levels that the packet omits keep a data-free tail prior at decode instead of vanishing. \runin{R3, target family} An optional 7-byte \cli{DSE8} section (\cli{TAG\_FAMILY}, regression only) selects a mean-preserving non-negative, negative-binomial count or hurdle log-normal target family by an inner KS test on FIT rows; Gaussian packets are byte-identical to v3. \runin{Learned weights} For the first time a release ships a learned \cli{SingleEncV8} checkpoint (v4c, 10,000 updates, evidence layout v2 with target-distribution and landmark slots), used through \cli{dope fit --format auto-v8 --v8-weights}. The router default stays the margin rule; the opt-in analytic-if-real routers were refuted on development data and do not ship.
+
+Table~\ref{tab:v4} and Figure~\ref{fig:v4ts} compare the shipped configuration with the signed v3.0.0 engine on six panels. v4 pools three weight seeds per cell (the release file is one of them); $\Delta$TRG is the paired difference with a 95\% family-bootstrap interval, Holm-corrected over the candidates scored on that panel, and ``null'' is the sign-flip false-promote rate (2,000 replicates). All looks are development data: no confirmation, holdout or sealed panel was opened.
+
+\begin{table}[t]
+\centering\footnotesize
+\resizebox{\columnwidth}{!}{\input{v4/v4-results-table}}
+\caption{\ct{DOPE v4.0.0 against v3.0.0 by panel.} TS $=100(1+\mathrm{TRG})$ at 4\x{} sampling. \texttt{dev}: fresh row splits of the v250 development tables; \texttt{act\_train}: random splits of official-train rows of the actuarial tables; \texttt{official}: the official actuarial split, already exposed, scored with the pre-R1b engine and reported as a diagnostic.}
+\label{tab:v4}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\input{v4/v4-plot-data}
+\begin{tikzpicture}
+\begin{axis}[width=\columnwidth,height=4.6cm,ybar,bar width=5pt,ymin=55,ymax=90,
+  symbolic x coords={0,1,2,3,4,5},xtick=data,xticklabels/.expanded={\VFourPanels},
+  x tick label style={font=\tiny,rotate=25,anchor=east},ylabel={Transfer Score},
+  ylabel style={font=\scriptsize},y tick label style={font=\scriptsize},
+  legend style={font=\tiny,draw=none,at={(0.02,0.98)},anchor=north west},legend columns=2]
+\addplot[fill=gray!45,draw=gray] coordinates {\VFourThreeCoords};
+\addplot[fill=blue!60,draw=blue] coordinates {\VFourFourCoords};
+\legend{v3.0.0,v4.0.0}
+\end{axis}
+\end{tikzpicture}
+\caption{\ct{Transfer Score per panel, v3.0.0 and v4.0.0.} Same receipts as Table~\ref{tab:v4}.}
+\label{fig:v4ts}
+\end{figure}
+
+\runin{What improved} v4 scores at or above v3 on all six panels, from $+0.5$ TS on \texttt{dev\_s45\_48} to $+3.4$ on \texttt{act\_train\_s41\_44}. Two development panels clear the scoreboard's PROMOTE rule (\texttt{dev\_s49\_52}: $\Delta$TRG $+0.0110$ [$+0.002$, $+0.021$], Holm $p=0.011$, all guards pass, three of three seed signs; \texttt{dev\_s29\_32}: $+0.0197$ [$+0.000$, $+0.053$]).
+
+\runin{Where it did not win} The pre-registered v4 bar was $\Delta$TRG $\ge 0.020$ with a lower bound $\ge 0.005$ and a null false-promote rate $\le 0.05$. No panel meets it. The best pre-registered look, \texttt{dev\_s49\_52}, reaches half the required effect and its null rate is 0.066; \texttt{dev\_s29\_32} has the size but its interval touches zero, its null rate is 0.062 and it is a re-look at a panel used earlier. On the actuarial panels the gains are large but uncertain (intervals include zero). Multiclass loses on both actuarial development panels ($-0.013$ and $-0.015$), regression is flat on \texttt{act\_train\_s53\_56} ($-0.001$), binary loses $0.006$ on the official split, and the held-out MLP guard fails on \texttt{act\_train\_s53\_56} ($-0.046$) and the official split ($-0.055$). By the frozen contract the outcome of v4.0.0 is therefore HOLD: a consistent, mostly small improvement over v3, not a certified one.
+
+% =============================================================================
+\section{Actuarial tables}\label{sec:actuarial}
+\runin{Data} The v4 training store (\texttt{store\_v4}) adds 19 actuarial families from the Actuarial Tabular Benchmark: motor third-party liability and private auto, bodily injury, fire and property, workers' compensation, claims development and commercial risk, with frequency, severity and classification targets. From v4c only the official-train rows of each table enter the store; official-test rows never do. Two families that duplicate confirmation tables (\texttt{ausprivauto}, \texttt{usprivauto}) are neither trained on nor scored.
+
+\runin{A distinct regime} Pricing targets are heavy-tailed claim amounts, zero-inflated claim counts on an integer lattice and Tweedie-like pure premia whose mean scales with exposure. A separate prototype on 25 regression views (10 random splits each) found a Tweedie GLM and gradient-boosting blend with a log-exposure offset ahead of squared-error boosting on 23 of 25 views (mean gain in Tweedie-deviance skill $+0.48$, 95\% CI [$0.11$, $0.99$]), and a target-only signature router found 68\% of these tables at a 0.09\% false-positive rate on the rest of the corpus. The regime is different, not outlying, which motivated a target-family choice inside the codec (R3) rather than a separate model.
+
+\runin{Three arms} On the official actuarial split the v3 engine, R1+R2 and R1+R2+R3 score TS 70.46, 72.76 and 73.38 with v3 weights, and 73.25 with v4c weights; on the first actuarial development panel R3 adds $+0.019$ TRG over R1+R2 (interval [$0.000$, $+0.056$]). The fixes, not the learned weights, carry most of the actuarial gain: the v4c weights under the v3 engine scored exactly v3 on the official split (TS 70.46, the neural candidate was never selected), and with the fixed engine the three weight sets (v3, v4b2, v4c) land within 0.5 TS of each other on \texttt{act\_train\_s53\_56}.
+
+\runin{Official versus random splits} The official split (one fixed train/test partition per table, already exposed and so diagnostic only) shows $+0.0278$ TRG [$+0.004$, $+0.055$]; random splits of the official-train rows show $+0.034$ and $+0.031$ with intervals that include zero. The two agree in sign and size, but only the random-split panels are unexposed, so they are the ones that bound the claim.
+
+\runin{Limits} Exposure is not yet modelled: the arena carries no column roles, so the log-exposure offset that helped the prototype is deferred, and exposure enters only as an ordinary feature. Multiclass actuarial targets lose slightly and the MLP auditor prefers v3 on two actuarial panels. Five to twenty families per panel give wide intervals; the actuarial result is reported as lift plus non-inferiority, not as a stand-alone promotion test.

@@ -12,16 +12,17 @@ use super::copula_regimes::{RegimesSectionV8, V8_MAX_RANK};
 use super::marginals::MarginalColV8;
 use super::nominal::NominalGroupV8;
 use super::packet::{
-    Dse8Header, Dse8Packet, ALL_KNOWN_FLAGS, DSE8_MAGIC, DSE8_VERSION, FLAG_ACTIVE_RANK_V1,
-    FLAG_HAS_COL_MAP, FLAG_HAS_CUSTOM_CLASSES, FLAG_HAS_DROPPED_MEDS, FLAG_HAS_NEURAL_ENCODER,
-    FLAG_NORMALIZED_ONLY, TAG_CODE, TAG_COPULA, TAG_EFFECTS, TAG_LINEAR, TAG_MARG, TAG_NOMINAL,
-    TAG_PAIRS, TAG_REGIMES, TAG_RESID, TAG_SCALE, TAG_TREES, TAG_WEIGHTS_FP,
+    decode_resid_section, Dse8Header, Dse8Packet, ALL_KNOWN_FLAGS, DSE8_MAGIC, DSE8_VERSION,
+    FLAG_ACTIVE_RANK_V1, FLAG_HAS_COL_MAP, FLAG_HAS_CUSTOM_CLASSES, FLAG_HAS_DROPPED_MEDS,
+    FLAG_HAS_NEURAL_ENCODER, FLAG_NORMALIZED_ONLY, TAG_CODE, TAG_COPULA, TAG_EFFECTS, TAG_FAMILY,
+    TAG_LINEAR, TAG_MARG, TAG_NOMINAL, TAG_PAIRS, TAG_REGIMES, TAG_RESID, TAG_SCALE, TAG_TREES,
+    TAG_WEIGHTS_FP,
 };
 use super::planner::{DSE8_CRC_BYTES, DSE8_HEADER_BYTES, TLV_HDR_BYTES};
 use super::scale_v8::{ScaleCardV8, V8_MAX_CLASSES, V8_MAX_COLS};
 use super::target_v8::{
     CodeSectionV8, Effect1DV8, LinearSectionV8, PairIntV8, ResidSectionV8, V8_MAX_EFFECTS,
-    V8_MAX_PAIRS, V8_MAX_RESID_COLS,
+    V8_MAX_PAIRS,
 };
 use super::trees_v8::TreesSectionV8;
 use crate::artifact::format2::crc32_ieee;
@@ -134,6 +135,7 @@ pub fn unpack_dse8_packet(bytes: &[u8]) -> Result<Dse8Packet> {
     let mut saw_scale = false;
     let mut saw_code = false;
     let mut weights_fp: Option<[u8; 8]> = None;
+    let mut family = super::family_v8::TargetFamilyV8::default();
     let mut last_tag = 0u8;
 
     let mut cur = DSE8_HEADER_BYTES;
@@ -288,6 +290,15 @@ pub fn unpack_dse8_packet(bytes: &[u8]) -> Result<Dse8Packet> {
                 fp.copy_from_slice(pl);
                 weights_fp = Some(fp);
             }
+            TAG_FAMILY => {
+                if task_id != 0 {
+                    return Err(DopeError::Artifact(
+                        "dse8 family section on a classifier".into(),
+                    ));
+                }
+                family = super::family_v8::TargetFamilyV8::decode_bytes(pl)
+                    .ok_or_else(|| DopeError::Artifact("dse8 bad family section".into()))?;
+            }
             _ => return Err(DopeError::Artifact("dse8 unknown section tag".into())),
         }
     }
@@ -344,6 +355,7 @@ pub fn unpack_dse8_packet(bytes: &[u8]) -> Result<Dse8Packet> {
         resid_model,
         code,
         weights_fp,
+        family,
     })
 }
 
@@ -464,35 +476,4 @@ fn decode_nominal_section(pl: &[u8], p_eff: usize) -> Result<Vec<NominalGroupV8>
         return Err(bad());
     }
     Ok(out)
-}
-
-fn decode_resid_section(pl: &[u8], p_eff: usize) -> Result<ResidSectionV8> {
-    let bad = || DopeError::Artifact("dse8 bad resid section".into());
-    if pl.is_empty() {
-        return Ok(ResidSectionV8::default());
-    }
-    let k = pl[0] as usize;
-    if k > V8_MAX_RESID_COLS || pl.len() != 1 + 2 * k + 5 {
-        return Err(bad());
-    }
-    let mut cols = Vec::with_capacity(k);
-    let mut log_sd_w = Vec::with_capacity(k);
-    for i in 0..k {
-        let col = pl[1 + 2 * i];
-        if col as usize >= p_eff {
-            return Err(bad());
-        }
-        cols.push(col);
-        log_sd_w.push((pl[2 + 2 * i] as i8) as f32 / 100.0);
-    }
-    let mut q5 = [0.0f32; 5];
-    let base = 1 + 2 * k;
-    for i in 0..5 {
-        q5[i] = (pl[base + i] as i8) as f32 / 100.0;
-    }
-    Ok(ResidSectionV8 {
-        cols,
-        log_sd_w,
-        q5_resid: q5,
-    })
 }

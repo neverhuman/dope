@@ -14,7 +14,9 @@ pub mod calibrate;
 pub mod copula_regimes;
 pub mod decode;
 pub mod effects_v8;
+pub mod family_v8;
 pub mod fit_meta;
+mod fit_options;
 pub mod marginals;
 pub mod model;
 pub mod model_ops;
@@ -35,6 +37,7 @@ pub use decode::{
     DecodePlanV8, DecodedV8Row, DecodedV8Table,
 };
 pub use fit_meta::{extract_fit_evidence_v8, fit_unit_meta, fit_unit_meta_v2};
+pub use fit_options::Dse8FitOptions;
 pub use marginals::{
     MarginalColV8, MARG_ATOMS, MARG_CONST, MARG_CONT, MARG_LATTICE, MARG_ZERO_INFLATED,
 };
@@ -64,49 +67,6 @@ use copula_regimes::{fit_copula_loadings_v8, fit_regimes_v8};
 use nominal::fit_nominal_groups;
 use planner::choose_base_layout;
 use target_v8::{fit_effects_v8, fit_linear_v8, fit_pairs_v8, fit_resid_model_v8};
-
-/// Options controlling `DSE8` v1 fitting, section ablations, and byte budget (`512..65536 B`).
-#[derive(Clone, Debug)]
-pub struct Dse8FitOptions<'a> {
-    pub task_id: u8,
-    pub budget_bytes: usize,
-    pub normalized_only: bool,
-    pub enable_trees: bool,
-    pub enable_regimes: bool,
-    pub enable_effects: bool,
-    pub enable_residual_model: bool,
-    /// Opt-in ablation (default `false` per 81-table OpenML evidence!).
-    pub enable_skew_t: bool,
-    /// Requested nested FSQ neural code tier (`0=off, 1=32B, 2=64B, 3=128B`).
-    pub code_tier: u8,
-    /// When `true` and `weights` is `None` with `code_tier > 0`, pack a zeroed `TAG_CODE` +
-    /// reserved `TAG_WEIGHTS_FP` so training episodes charge exact neural TLV overhead.
-    pub reserve_neural_code: bool,
-    pub col_meta: Option<&'a [Dse8ColumnMeta]>,
-    /// Optional stable physical FIT row ids (used when `active-rank-v1` checkpoint is loaded).
-    pub fit_row_ids: Option<&'a [u64]>,
-    pub seed: u64,
-}
-
-impl Default for Dse8FitOptions<'_> {
-    fn default() -> Self {
-        Self {
-            task_id: 0,
-            budget_bytes: 2048,
-            normalized_only: false,
-            enable_trees: true,
-            enable_regimes: true,
-            enable_effects: true,
-            enable_residual_model: true,
-            enable_skew_t: false,
-            code_tier: 0,
-            reserve_neural_code: false,
-            col_meta: None,
-            fit_row_ids: None,
-            seed: 0,
-        }
-    }
-}
 
 /// Fit an analytic Step-0 `DSE8` v1 packet (`<= opts.budget_bytes`, strictly FIT-only, CRC32).
 pub fn fit_dse8_packet(
@@ -376,6 +336,24 @@ fn fit_dse8_attempt(
         }
     }
 
+    // 4b. Mean-preserving target family (regression on raw units only), chosen on FIT rows.
+    let mut family = family_v8::TargetFamilyV8::default();
+    if opts.task_id == 0 && !card.normalized_only && !cur_logits.is_empty() {
+        let (ym, ys) = (f64::from(card.y_mean), f64::from(card.y_sd));
+        let yr: Vec<f64> = valid_rows.iter().map(|&i| y_raw[i]).collect();
+        let lg = &cur_logits[0];
+        let mu: Vec<f64> = (0..n_fit)
+            .map(|r| ym + ys * lg[r].clamp(-8.0, 8.0))
+            .collect();
+        let gauss: Vec<f64> = (0..n_fit)
+            .map(|r| {
+                let e = rng_v8::counter_normal(opts.seed, r as u64, rng_v8::STREAM_TARGET, 0);
+                ym + ys * (lg[r] + f64::from(final_resid_sd) * e).clamp(-8.0, 8.0)
+            })
+            .collect();
+        family = family_v8::fit_target_family(&yr, &mu, &gauss, &tr_rows, &va_rows, opts.seed);
+    }
+
     // 5. Optional opt-in Student-t inv_nu & Owner Evidence Encoder nested FSQ code (`Z`).
     let mut inv_nu = 0.0f32;
     let mut code = CodeSectionV8::default();
@@ -487,6 +465,7 @@ fn fit_dse8_attempt(
         resid_model,
         code,
         weights_fp: weights.map(|w| w.fingerprint()).or(reserved_fp),
+        family,
     };
 
     // Pack strictly within budget, then calibrate intercepts `b` against the EXACT

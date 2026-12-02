@@ -6,8 +6,11 @@
 //! `SELECTION_MARGIN = 0.02`, never leaking raw cell values, headers, or extrema.
 
 mod folds;
+mod router;
 
 use super::check::{duplicate_groups, MIN_CHECK_GROUPS};
+use super::v7_schema::V7Schema;
+use super::v8_dpa::format_cell;
 use super::SELECTION_MARGIN;
 use crate::compile::{fit as fit_f1, FitOptions};
 use crate::error::{DopeError, Result};
@@ -19,6 +22,9 @@ use crate::single_encoding::v8::{
 };
 use crate::table::{is_missing, parse_number, RawTable};
 use serde::Serialize;
+
+use router::realism_gate;
+pub use router::{apply_router, AutoV8Router, REALISM_C2ST_MARGIN};
 
 const TRAIN_CAP: usize = 8192;
 const TEST_CAP: usize = 4096;
@@ -44,6 +50,7 @@ pub struct AutoV8Options {
     pub enable_residual_model: bool,
     pub enable_skew_t: bool,
     pub code_tier: u8,
+    pub router: AutoV8Router,
 }
 
 impl Default for AutoV8Options {
@@ -58,6 +65,7 @@ impl Default for AutoV8Options {
             enable_residual_model: true,
             enable_skew_t: false,
             code_tier: 0,
+            router: AutoV8Router::Margin,
         }
     }
 }
@@ -156,6 +164,8 @@ fn raw_to_numeric_inputs(raw: &RawTable, target: usize, schema: &Schema) -> Resu
     Ok((x, y, task_id, row_ids))
 }
 
+/// Format 1 `sample` output (model space: numerics in `[0, 1]`, categorical codes `k / (L - 1)`,
+/// class index targets) -> raw table. Only for Format 1: `DSE8` rows are already in raw units.
 fn decoded_v8_to_raw(schema: &Schema, x: &[Vec<f64>], y: &[f64]) -> RawTable {
     let mut columns: Vec<Vec<String>> = schema
         .features
@@ -178,6 +188,27 @@ fn decoded_v8_to_raw(schema: &Schema, x: &[Vec<f64>], y: &[f64]) -> RawTable {
     let mut headers: Vec<String> = schema.features.iter().map(|f| f.name.clone()).collect();
     headers.push(schema.target.name.clone());
     RawTable { headers, columns }
+}
+
+/// `decode_dse8_rows` output (raw numeric units, categorical level indices `0..L-1`, raw class
+/// values) -> raw table, formatted cell by cell exactly like the served `V8Decoder::write_csv`.
+fn dse8_rows_to_raw(schema: &Schema, x: &[Vec<f64>], y: &[f64]) -> RawTable {
+    let v7 = V7Schema::from_schema(schema);
+    let mut columns: Vec<Vec<String>> = v7
+        .features
+        .iter()
+        .enumerate()
+        .map(|(j, col)| {
+            (0..y.len())
+                .map(|r| format_cell(&col.kind, x[j][r]))
+                .collect()
+        })
+        .collect();
+    columns.push(y.iter().map(|&v| format_cell(&v7.target.kind, v)).collect());
+    RawTable {
+        headers: v7.headers(),
+        columns,
+    }
 }
 
 /// Fit Format 1, `DSE8` analytic P0, and optional `DSE8` neural P1/P2 inside `opts.budget`
@@ -284,23 +315,54 @@ pub(super) fn fit_auto_v8_with_payload_room(
                 dpa_payload_room,
                 sd,
             )
-            .unwrap_or((None, None, None))
+            .unwrap_or_default()
         };
         let f0 = run_fold(&half_a, &half_b, opts.format1.seed);
         let f1_cv = run_fold(&half_b, &half_a, opts.format1.seed ^ 0x2F01_D5E8);
         let avg_opt = |a: Option<f64>, b: Option<f64>| a.zip(b).map(|(x, y)| 0.5 * (x + y));
         let (s1, s0, sn) = (
-            avg_opt(f0.0, f1_cv.0),
-            avg_opt(f0.1, f1_cv.1),
-            avg_opt(f0.2, f1_cv.2),
+            avg_opt(f0.f1, f1_cv.f1),
+            avg_opt(f0.p0, f1_cv.p0),
+            avg_opt(f0.nn, f1_cv.nn),
         );
-        let no_drop = |c0: Option<f64>, c1: Option<f64>| matches!((f0.0, f1_cv.0, c0, c1), (Some(a), Some(b), Some(x), Some(y)) if x >= a - 0.05 && y >= b - 0.05);
+        let no_drop = |c0: Option<f64>, c1: Option<f64>| matches!((f0.f1, f1_cv.f1, c0, c1), (Some(a), Some(b), Some(x), Some(y)) if x >= a - 0.05 && y >= b - 0.05);
+        let c2st_f1 = avg_opt(f0.c2st_f1, f1_cv.c2st_f1);
+        // When Format 1 itself produced no inner-fold rows there is nothing to compare realism
+        // against, so the guard does not apply and the margin rule decides (as before R1).
+        let f1_rows = f0.f1_rows && f1_cv.f1_rows;
+        let realism_ok = |c: Option<f64>| realism_gate(f1_rows, c2st_f1, c);
+        let p0_real = realism_ok(avg_opt(f0.c2st_p0, f1_cv.c2st_p0));
+        let nn_real = realism_ok(avg_opt(f0.c2st_nn, f1_cv.c2st_nn));
         let pick = select_v8_candidate(
             s1,
-            s0.filter(|_| no_drop(f0.1, f1_cv.1)),
-            sn.filter(|_| no_drop(f0.2, f1_cv.2)),
+            s0.filter(|_| no_drop(f0.p0, f1_cv.p0) && p0_real),
+            sn.filter(|_| no_drop(f0.nn, f1_cv.nn) && nn_real),
         );
-        (pick, s1, s0, sn, "scored_3way_2fold".to_string())
+        let margin_pick = pick;
+        let pick = apply_router(
+            opts.router,
+            task_id,
+            pick,
+            p0_ok.is_some() && s0.is_some() && p0_real,
+        );
+        let (veto_p0, veto_nn) = (s0.is_some() && !p0_real, sn.is_some() && !nn_real);
+        let base = if veto_p0 || veto_nn {
+            format!("scored_3way_2fold realism_veto(p0={veto_p0}, nn={veto_nn})")
+        } else {
+            "scored_3way_2fold".to_string()
+        };
+        let f = |v: Option<f64>| v.map_or("na".to_string(), |x| format!("{x:.4}"));
+        let note = format!(
+            "{base} c2st(f1={}, p0={}, nn={}) nodrop(p0={}, nn={}) router={:?} margin_pick={:?}",
+            f(c2st_f1),
+            f(avg_opt(f0.c2st_p0, f1_cv.c2st_p0)),
+            f(avg_opt(f0.c2st_nn, f1_cv.c2st_nn)),
+            no_drop(f0.p0, f1_cv.p0),
+            no_drop(f0.nn, f1_cv.nn),
+            opts.router,
+            margin_pick
+        );
+        (pick, s1, s0, sn, note)
     } else if f1_ok.is_some() {
         (
             V8Choice::Format1,
@@ -387,37 +449,4 @@ fn grouped_two_fold_split(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::single_encoding::v8::{pack_dse8_packet, CodeSectionV8};
-
-    #[test]
-    fn verified_width_and_code_are_read_from_the_wire() {
-        for width in [48, 49, 64] {
-            let x: Vec<Vec<f64>> = (0..width)
-                .map(|j| (0..24).map(|r| ((r + j) % 13) as f64 / 13.0).collect())
-                .collect();
-            let y: Vec<_> = (0..24).map(|r| r as f64 / 24.0).collect();
-            let opts = Dse8FitOptions {
-                normalized_only: true,
-                budget_bytes: 4096,
-                ..Default::default()
-            };
-            let mut packet = unpack_dse8_packet(&fit_dse8_packet(&x, &y, &opts).unwrap()).unwrap();
-            let fingerprint = [7; 8];
-            packet.weights_fp = Some(fingerprint);
-            assert_eq!(usize::from(packet.header.p_eff), width);
-            let code_free = pack_dse8_packet(&packet, 4096).unwrap();
-            assert!(admit_neural_packet(&code_free, fingerprint).is_err());
-
-            packet.code = CodeSectionV8::from_unit_vec(&[0.0; 64], 1);
-            let coded = pack_dse8_packet(&packet, 4096).unwrap();
-            assert_eq!(unpack_dse8_packet(&coded).unwrap().code.tier, 1);
-            assert_eq!(
-                admit_neural_packet(&coded, fingerprint).is_ok(),
-                width == 48
-            );
-            assert!(admit_neural_packet(&coded, [8; 8]).is_err());
-        }
-    }
-}
+mod tests;

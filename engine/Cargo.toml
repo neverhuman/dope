@@ -7,7 +7,7 @@ resolver = "2"
 members = ["dope-core", "dope-cli", "dope-probes", "dope-sdk", "dope-norm", "dope-arena", "dope-ffi"]
 
 [workspace.package]
-version = "3.1.0-dev"
+version = "4.0.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/neverhuman/dope"

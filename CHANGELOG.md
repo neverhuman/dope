@@ -1,5 +1,29 @@
 # Changelog
 
+## Engine 4.0.0 - 2026-12-02
+
+- **Learned `SingleEncV8` weights ship for the first time.**
+  - Package: `models/single-enc-v8/{manifest.json,model.safetensors}`, v4c seed 1, 10,000 updates, evidence layout v2.
+  - Digest: sha256 `d28ee2361f2ce3d07800ee5cac38d540aeec2c2a804693cb64871b190058b79e`, 5,709,562 bytes.
+  - The signed release packages them as `dope-v8-weights.safetensors`.
+  - Use: `dope fit --format auto-v8 --v8-weights …`.
+- **auto-v8 fixes.**
+  - **R1:** `DSE8` fold rows are scored in raw units. A FIT-only realism guard applies: C2ST margin 0.08, failing closed.
+  - **R1b:** the guard does not veto cells where Format 1 has no inner-fold rows.
+  - **R2:** a data-free decode prior for omitted multiclass levels.
+  - **R3:** optional `TAG_FAMILY` (0x0D, 7 B, regression). It picks a mean-preserving non-negative, negative-binomial or hurdle log-normal family by inner KS on FIT rows. Gaussian packets are byte-identical.
+  - Opt-in `--v8-router margin|analytic-if-real|analytic-if-real-binary` for DEV studies. The margin rule stays the default.
+- **Evidence layout v2** (`contracts/evidence-layout-v2-targetdist.json`): target-distribution and landmark glob slots.
+  - v1 checkpoints keep these slots zeroed.
+  - Unknown layouts fail closed.
+- **v4.0.0 scoreboard** ([`bench/real-world/results/scoreboard/v4.0.0/`](bench/real-world/results/scoreboard/v4.0.0/README.md)): DEV only, six panels including three actuarial.
+  - v4 is at or above v3.0.0 on all six panels, by +0.5 to +3.4 TS.
+  - Best pre-registered look `dev_s49_52`: ΔTRG +0.0110 [+0.0020, +0.0212], Holm 0.011, `dope_kpi` PROMOTE.
+  - The frozen v4 bar (ΔTRG ≥ 0.020, null ≤ 0.05) is not met, so the scientific outcome is **HOLD**.
+  - Losses: multiclass on the actuarial panels, and the MLP guard on two actuarial panels.
+- **White paper:** `docs/whitepaper-v3/dope-v3.pdf` gains "Release 4.0.0: results against v3.0.0" and "Actuarial tables".
+- Source files kept under the 500-line cap: auto-v8 router and tests, `DSE8` fit options, resid decode.
+
 ## Engine 3.0.0 - 2026-11-23
 
 - **Release encoder `dope fit --format auto-v8`**: Format 1 or the calibrated analytic `DSE8` packet

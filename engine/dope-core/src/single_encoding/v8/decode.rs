@@ -289,7 +289,19 @@ pub(super) fn decode_row(
             } else {
                 pkt.card.y_mean as f64 + (pkt.card.y_sd as f64) * yu as f64
             };
-            (yu, yr)
+            if pkt.card.normalized_only || pkt.family.is_gaussian() {
+                (yu, yr)
+            } else {
+                let (ym, ys) = (pkt.card.y_mean as f64, pkt.card.y_sd as f64);
+                let mu_raw = ym + ys * f64::from(logits[0].clamp(-8.0, 8.0));
+                let yf = pkt.family.draw(mu_raw, yr, seed, row_idx);
+                let yuf = if ys > 0.0 {
+                    ((yf - ym) / ys) as f32
+                } else {
+                    yu
+                };
+                (yuf, yf)
+            }
         }
         1 => {
             let p1 = 1.0 / (1.0 + (-(logits[0].clamp(-12.0, 12.0)) as f64).exp());

@@ -28,7 +28,7 @@ GROUP_DIM = 8
 GLOB_DIM = 160
 DOPEMAT_MAGIC = b"DOPEMAT1"
 
-_LAYOUT_PATH = Path(__file__).resolve().parents[2] / "contracts" / "evidence-layout-v1.json"
+_LAYOUT_PATH = Path(__file__).resolve().parents[2] / "contracts" / "evidence-layout-v2-targetdist.json"
 
 
 def evidence_layout_sha256() -> str:

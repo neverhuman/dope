@@ -1,4 +1,4 @@
-//! Pure-Rust FIT-only Rich Evidence Bank (`dope_core::evidence`, frozen by `contracts/evidence-layout-v1.json`).
+//! Pure-Rust FIT-only Rich Evidence Bank (`dope_core::evidence`, frozen by `contracts/evidence-layout-v2-targetdist.json`; v1 plus target-distribution slots 70..=82).
 //!
 //! Pure function of `(FIT rows, schema, tier, seed)`:
 //! - Single-threaded, zero global state, zero per-table caching, deterministic.
@@ -14,6 +14,7 @@ pub mod irls;
 pub mod primitives;
 pub mod rank_stats;
 pub mod support_marginal;
+pub mod target_dist;
 pub mod target_helpers;
 pub mod target_interactions;
 pub mod witness;
@@ -39,7 +40,8 @@ pub const GROUP_DIM: usize = 8;
 pub const GLOB_DIM: usize = 160;
 pub const MAX_CLASSES_EVIDENCE: usize = 8;
 pub const MAX_COLS_EVIDENCE: usize = 256;
-pub const LAYOUT_JSON: &[u8] = include_bytes!("../../../../contracts/evidence-layout-v1.json");
+pub const LAYOUT_JSON: &[u8] =
+    include_bytes!("../../../../contracts/evidence-layout-v2-targetdist.json");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum EvidenceTier {
@@ -328,6 +330,13 @@ pub fn extract_with_rows(
                 &mut glob_mask,
             );
             composite_signal = tgt.composite_signal.clone();
+
+            let td = target_dist::targetdist_landmarks(&x_unit_c, &y_c, input.task_id);
+            let first = if input.task_id == 0 { 0 } else { 10 };
+            for (k, &v) in td.iter().enumerate().skip(first) {
+                glob[target_dist::TD_SLOT0 + k] = v;
+                set_mask_bit(&mut glob_mask, target_dist::TD_SLOT0 + k);
+            }
 
             if input.tier >= EvidenceTier::T2 {
                 extract_witness_t2(

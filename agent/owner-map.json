@@ -1021,6 +1021,7 @@
     "models/single-enc-v7/": "rust-core",
     "engine/dope-ffi/": "rust-core",
     "contracts/evidence-layout-v1.json": "rust-core",
+    "contracts/evidence-layout-v2-targetdist.json": "rust-core",
     "engine/dope-core/src/evidence/": "rust-core",
     "engine/dope-core/src/single_encoding/v8/": "rust-core",
     "engine/dope-core/src/auto/v8.rs": "rust-core",
@@ -1070,7 +1071,8 @@
     "docs/whitepaper-v3/scripts/build_arxiv_bundle.sh": "governance",
     "examples/v3-quickstart/": "rust-core",
     "ops/merge_guard/repo_hygiene.rs": "governance",
-    "ops/merge_guard/repo_hygiene_tests.rs": "governance"
+    "ops/merge_guard/repo_hygiene_tests.rs": "governance",
+    "models/single-enc-v8/": "rust-core"
   },
   "workspace": "dope"
 }
