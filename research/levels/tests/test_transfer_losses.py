@@ -269,7 +269,7 @@ class TransferLossTests(unittest.TestCase):
         self.assertIsNotNone(bf_sx.grad)
         self.assertTrue(torch.isfinite(bf_sx.grad).all())
 
-        collinear_s = torch.tensor([[1.0, 2.0, 2.0], [1.0, 2.0, 2.0]], dtype=torch.float32)
+        collinear_s = fit_x.detach().to(torch.float32).mean(dim=0, keepdim=True).repeat(2, 1)
         with self.assertRaises(DecisionLossError) as sing_err:
             coupled_tstr_loss(
                 fit_x,
