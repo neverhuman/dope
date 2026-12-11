@@ -172,6 +172,10 @@
       "command": "just fast",
       "purpose": "verify security disclosure documentation"
     },
+    "deny.toml": {
+      "command": "cargo deny --locked check bans licenses sources",
+      "purpose": "verify Rust dependency license, source, ban, and advisory policy"
+    },
     "STATUS.md": {
       "command": "python3 tools/claims/check.py",
       "purpose": "verify public evidence status table"

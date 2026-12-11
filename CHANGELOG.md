@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased] / 4.0.2 Enterprise Supply-Chain Hygiene
+
+- **Supply-chain policy (`deny.toml`):** add root `deny.toml` aligned with VEOX / `JopeDime` license, source, ban, and advisory policy (`cargo deny --locked check bans licenses sources` passes on root `Cargo.toml` with zero unexplained advisory ignores; carries only the existing `.cargo/audit.toml` MSRV-1.88 documented mitigation hold for `RUSTSEC-2026-0459`, leaving `serde_json` `RUSTSEC-2026-0649`/`0650`/`0659`, `rustix` `RUSTSEC-2026-0486`, and `paste` `RUSTSEC-2024-0436` visible for a dedicated lockfile-refresh release).
+- **Coordinated disclosure alignment (`SECURITY.md`):** add VEOX security contact (`security@veox.ai`) alongside GitHub private vulnerability reporting while preserving all existing non-certification, no-SLA/no-bounty, empirical-privacy, and fork-PR/private-runner caveats.
+- **Downstream pin & signed-release boundary:** `engine/Cargo.toml` (`4.0.1`) and `engine/Cargo.lock` are intentionally unchanged in this hygiene PR so signed-release invariants (`docs/release.md`, `docs/signed-engine-release.md`) remain intact until a signed `dope-engine-v4.0.2` tag is explicitly cut. `neverhuman/JopeDime` remains pinned at `dope-engine-v3.0.0`.
+
 ## Engine 4.0.1 - 2026-12-02
 
 - **Supersedes the unreleased 4.0.0 tag.** `dope-engine-v4.0.0` was pushed but never published: its signed-release job failed on `dope-cli` `release_policy::engine_release_preflight_refuses_bad_v8_weights_overrides_before_cargo`, which inherited the job's `ENGINE_RELEASE_TAG` and so saw `override_forbidden_on_tag` instead of `override_missing`.
