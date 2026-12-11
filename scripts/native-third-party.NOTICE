@@ -2,7 +2,7 @@ DOPE locked default Linux x86-64 native dependency notices
 Inventory: normal/build Cargo packages and installed Rust library notices.
 No GPU/research adapters or separately provisioned OS runtime are distributed here.
 License texts retain upstream bytes; this inventory does not qualify a release.
-Cargo.lock sha256 9cc0b4fa4d3f30b5ecc5785dc83b922bfd64d2ec4463f706f19ef6941d7fd650
+Cargo.lock sha256 f405a802154bda9bb8a0213ed02562979518a855d3187407ceba23eb10028d57
 
 ===== ahash 0.8.12 =====
 --- LICENSE-APACHE sha256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2 ---
@@ -14682,7 +14682,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-===== rustix 1.1.5 =====
+===== rustix 1.1.6 =====
 --- COPYRIGHT sha256 377c2e7c53250cc5905c0b0532d35973392af16ffb9596a41d99d202cf3617c9 ---
 Short version for non-lawyers:
 
@@ -16074,7 +16074,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-===== serde_json 1.0.150 =====
+===== serde_json 1.0.157 =====
 --- LICENSE-APACHE sha256 62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a ---
                               Apache License
                         Version 2.0, January 2004

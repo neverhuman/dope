@@ -18,9 +18,7 @@ concurrency:
 jobs:
   check:
     if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.ref == 'refs/heads/main'
-    runs-on:
-      group: neverhuman-lan
-      labels: [self-hosted, Linux, X64, lan-ci, ubuntu24]
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     defaults:
       run:
@@ -33,7 +31,9 @@ jobs:
       - name: Provision native build tools in the disposable guest
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends rustup build-essential pkg-config jq binutils
+          pkgs=(build-essential pkg-config jq binutils)
+          command -v rustup >/dev/null 2>&1 || pkgs+=(rustup)
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${pkgs[@]}"
       - name: Install the pinned Rust build and lint components
         run: rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
       - name: Check Rust CLI, closure, release build and customer commands
