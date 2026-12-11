@@ -42,10 +42,11 @@ data.
 
 Fork pull requests run only the `public-smoke` job on GitHub-hosted runners,
 with read-only repository permissions and no repository or deployment secrets.
-Checkout credentials are not persisted. The private-runner `cpu`, `paper-clean`,
-`security`, and `jankurai-audit` jobs skip fork pull requests and run for
-same-repository pull requests and configured branch pushes. Sealed evaluation
-labels and vendor weights are excluded from public smoke tests.
+Checkout credentials are not persisted. The `cpu`, `paper-clean`, `security`,
+and `jankurai-audit` jobs skip fork pull requests and run on GitHub-hosted
+`ubuntu-24.04` / `ubuntu-24.04-arm` runners for same-repository pull requests
+and configured branch pushes. Sealed evaluation labels and vendor weights are
+excluded from public smoke tests.
 
 Dependency policy is checked with [`deny.toml`](deny.toml) (`cargo deny`),
 secret scanning runs via `gitleaks`, and RustSec advisories are checked via

@@ -11,7 +11,7 @@ pub(super) fn verify_portable(source: &str) -> Result<(), &'static str> {
         .collect::<Vec<_>>()
         .join("\n");
     if !block.contains("    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository")
-        || !block.contains("labels: [self-hosted, Linux, ARM64, lan-ci, ubuntu24]")
+        || !block.contains("    runs-on: ubuntu-24.04-arm")
         || !block.contains("cargo test --manifest-path ops/merge_guard/Cargo.toml")
         || !block.contains("--bin check-frozen-evidence --bin ci-shard")
         || block.contains("continue-on-error: true")

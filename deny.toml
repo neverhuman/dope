@@ -13,6 +13,10 @@ ignore = [
   # (2) CampaignLedger::connection verifies sibling -wal header magic and page size
   # against the main database header before rusqlite::Connection::open runs.
   { id = "RUSTSEC-2026-0459", reason = "MSRV 1.88 hold matching .cargo/audit.toml; deploy/native is SQLite-free and CampaignLedger::connection verifies sibling -wal magic/page-size before open; remove once rust-toolchain.toml >= 1.89 and rusqlite >= 0.41" },
+  # Informational unmaintained notice (no CVE/vulnerability, patched = []). Pulled
+  # transitively by nalgebra/statrs (root) and candle (engine). Matches .cargo/audit.toml
+  # informational_warnings posture. Remove once upstream crates migrate off paste.
+  { id = "RUSTSEC-2024-0436", reason = "informational unmaintained notice on paste 1.0.15 (no CVE/vulnerability, patched = []); transitive dependency of nalgebra/statrs and candle; remove once upstream migrates off paste" },
 ]
 
 [licenses]
