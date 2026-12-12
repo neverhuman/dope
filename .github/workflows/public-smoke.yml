@@ -12,8 +12,12 @@ concurrency:
 
 jobs:
   public-smoke:
-    if: github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
+    # Standard GitHub-hosted runners are disabled org-wide; untrusted external forks
+    # must not execute on self-hosted neverhuman-lan runners.
+    if: false
+    runs-on:
+      group: neverhuman-lan
+      labels: [self-hosted, Linux, X64, lan-ci, ubuntu24]
     timeout-minutes: 35
     env:
       CARGO_INCREMENTAL: '0'
