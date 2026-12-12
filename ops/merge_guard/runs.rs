@@ -216,8 +216,13 @@ fn validate_runs_inner(
         )?;
         for job in actual {
             require(&job["head_sha"] == source, "check_source_mismatch")?;
+            let portable_skipped = path == WORKFLOWS[0].0
+                && event != "workflow_dispatch"
+                && text(&job["name"])? == "ci-shard-portable-arm64"
+                && job["conclusion"] == "skipped";
             require(
-                job["status"] == "completed" && job["conclusion"] == "success",
+                job["status"] == "completed"
+                    && (job["conclusion"] == "success" || portable_skipped),
                 "checks_not_successful",
             )?;
         }

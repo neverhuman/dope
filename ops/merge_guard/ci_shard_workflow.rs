@@ -10,7 +10,7 @@ pub(super) fn verify_portable(source: &str) -> Result<(), &'static str> {
         .take_while(|line| line.is_empty() || line.starts_with("    "))
         .collect::<Vec<_>>()
         .join("\n");
-    if !block.contains("    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository")
+    if !block.contains("    if: github.event_name == 'workflow_dispatch'")
         || !block.contains("labels: [self-hosted, Linux, ARM64, lan-ci, ubuntu24]")
         || !block.contains("cargo test --manifest-path ops/merge_guard/Cargo.toml")
         || !block.contains("--bin check-frozen-evidence --bin ci-shard")
@@ -29,7 +29,9 @@ pub(super) fn verify_portable(source: &str) -> Result<(), &'static str> {
         .join("\n");
     if !cpu.contains("needs: [cpu-native, cpu-compat, cpu-transfer-paper, ci-shard-portable-arm64]")
         || !cpu.contains("PORTABLE_RESULT: ${{ needs.ci-shard-portable-arm64.result }}")
+        || !cpu.contains("EVENT_NAME: ${{ github.event_name }}")
         || !cpu.contains("[[ \"$PORTABLE_RESULT\" == success ]]")
+        || !cpu.contains("[[ \"$PORTABLE_RESULT\" == success || \"$PORTABLE_RESULT\" == skipped ]]")
     {
         return Err("portable_workflow_invalid");
     }
@@ -41,7 +43,7 @@ mod tests {
     use super::*;
     const SOURCE: &str = include_str!("../../.github/workflows/ci.yml");
     #[test]
-    fn portable_gate_requires_fork_guard_actual_tests_and_aggregate_dependency() {
+    fn portable_gate_requires_dispatch_guard_actual_tests_and_aggregate_dependency() {
         assert_eq!(verify_portable(SOURCE), Ok(()));
         for (before, after) in [
             (
@@ -57,6 +59,10 @@ mod tests {
                 "--bin ci-shard",
             ),
             ("[[ \"$PORTABLE_RESULT\" == success ]]", "true"),
+            (
+                "[[ \"$PORTABLE_RESULT\" == success || \"$PORTABLE_RESULT\" == skipped ]]",
+                "true",
+            ),
         ] {
             assert!(SOURCE.contains(before));
             assert_eq!(

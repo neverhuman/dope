@@ -18,7 +18,7 @@ jobs:
     runs-on:
       group: neverhuman-lan
       # Native matrix below also exercises the self-hosted Linux ARM64 guest.
-      labels: [self-hosted, Linux, X64, lan-ci, ubuntu24]
+      labels: [self-hosted, Linux, X64, lan-ci, ubuntu24, storage-nvme]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -33,7 +33,7 @@ jobs:
         suite: [test_models, test_training, test_comparison, test_validation, test_v2, test_landmark_inputs, test_precalc, test_observed_landmarks, test_landmark_views, test_encoder_629, test_research_encoder_view, test_optional_landmarks, test_next_version]
     runs-on:
       group: neverhuman-lan
-      labels: [self-hosted, Linux, X64, lan-ci, ubuntu24]
+      labels: [self-hosted, Linux, X64, lan-ci, ubuntu24, storage-nvme]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
