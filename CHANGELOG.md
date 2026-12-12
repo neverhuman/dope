@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased] / 4.0.2 Enterprise Supply-Chain Hygiene
+
+- **Dependency advisory remediation (`serde_json` 1.0.157, `rustix` 1.1.6):** refresh `serde_json` to `1.0.157` (`RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`, `RUSTSEC-2026-0659`) and `rustix` to `1.1.6` (`RUSTSEC-2026-0486`) across `Cargo.lock`, `ops/merge_guard/Cargo.lock`, `engine/Cargo.lock`, and `deploy/Cargo.lock` (updating exact pins in `Cargo.toml` and `ops/merge_guard/Cargo.toml` and refreshing frozen `scripts/native-third-party.NOTICE` + `scripts/native-legal.sha256` under pinned Rust `1.88.0`). All four lockfiles pass `cargo audit --no-fetch`.
+- **Supply-chain policy (`deny.toml`):** add root `deny.toml` aligned with VEOX / `JopeDime` license, source, ban, and advisory policy (`cargo deny --locked check advisories bans licenses sources` passes with zero unexplained ignores; documents only the existing `.cargo/audit.toml` MSRV-1.88 mitigation hold for `RUSTSEC-2026-0459` and the informational unmaintained notice `RUSTSEC-2024-0436` on transitive `paste 1.0.15`).
+- **CI runner migration:** move `ci.yml`, `jankurai.yml`, `deployment.yml`, `landmarks.yml`, `shared-levels.yml`, and `engine-release.yml` off `neverhuman-lan` self-hosted runners onto GitHub-hosted `ubuntu-24.04` / `ubuntu-24.04-arm` runners (guarding `apt-get install rustup` when `rustup` is already present; `gpu.yml` remains unchanged for GPU hardware).
+- **Coordinated disclosure alignment (`SECURITY.md`):** add VEOX security contact (`security@veox.ai`) alongside GitHub private vulnerability reporting while preserving all existing non-certification, no-SLA/no-bounty, empirical-privacy, and fork-PR boundary caveats.
+- **Downstream pin & signed-release boundary:** `engine/Cargo.toml` (`4.0.1`) is intentionally unchanged in this hygiene PR so signed-release invariants (`docs/release.md`, `docs/signed-engine-release.md`) remain intact until a signed `dope-engine-v4.0.2` tag is explicitly cut. `neverhuman/JopeDime` remains pinned at `dope-engine-v3.0.0`.
+
 ## Engine 4.0.1 - 2026-12-02
 
 - **Supersedes the unreleased 4.0.0 tag.** `dope-engine-v4.0.0` was pushed but never published: its signed-release job failed on `dope-cli` `release_policy::engine_release_preflight_refuses_bad_v8_weights_overrides_before_cargo`, which inherited the job's `ENGINE_RELEASE_TAG` and so saw `override_forbidden_on_tag` instead of `override_missing`.

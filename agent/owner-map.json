@@ -33,6 +33,7 @@
     "SECURITY.md": "governance",
     "STATUS.md": "governance",
     "THIRD_PARTY_NOTICES.md": "governance",
+    "deny.toml": "governance",
     "agent/": "governance",
     "apps/studio/": "rust-core",
     "bench/": "external-evidence",

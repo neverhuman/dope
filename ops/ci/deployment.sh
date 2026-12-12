@@ -26,7 +26,9 @@ case "${1:-check}" in
     sudo systemctl stop apt-daily.timer apt-daily-upgrade.timer || true
     sudo systemd-run --quiet --wait --property=After=apt-daily.service --property=After=apt-daily-upgrade.service /bin/true || true
     sudo apt-get update
-    sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends rustup build-essential pkg-config ripgrep
+    pkgs=(build-essential pkg-config ripgrep)
+    command -v rustup >/dev/null 2>&1 || pkgs+=(rustup)
+    sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${pkgs[@]}"
     rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
     ensure_auditor
     ;;
