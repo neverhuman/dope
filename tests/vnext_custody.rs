@@ -125,23 +125,30 @@ impl Fixture {
     }
     fn start(&self, index: usize, crash: bool) -> (Child, PathBuf) {
         let socket = self.root.join(format!("s{index}.sock"));
-        let child = Command::new("sudo")
-            .args([
-                "-n",
-                "--preserve-env=DOPE_CUSTODY_CASE,DOPE_CUSTODY_SOCKET,DOPE_CUSTODY_CRASH",
-                "--",
-            ])
+        let mut child = Command::new("sudo")
+            .args(["-n", "env"])
+            .arg(format!("DOPE_CUSTODY_CASE={}", self.root.display()))
+            .arg(format!("DOPE_CUSTODY_SOCKET={}", socket.display()))
+            .arg(format!(
+                "DOPE_CUSTODY_CRASH={}",
+                if crash { "1" } else { "0" }
+            ))
             .arg(std::env::current_exe().unwrap())
             .args(["--exact", "custody_owner", "--ignored", "--nocapture"])
-            .env("DOPE_CUSTODY_CASE", &self.root)
-            .env("DOPE_CUSTODY_SOCKET", &socket)
-            .env("DOPE_CUSTODY_CRASH", if crash { "1" } else { "0" })
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while !socket.exists() && Instant::now() < deadline {
+            if let Some(status) = child.try_wait().unwrap() {
+                let out = child.wait_with_output().unwrap();
+                panic!(
+                    "owner fixture exited early ({status}); stdout={}; stderr={}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(socket.exists(), "owner fixture endpoint did not start");

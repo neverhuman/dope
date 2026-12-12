@@ -80,7 +80,9 @@ jobs:
           docker run --rm -v "$PWD":/src -w /src ubuntu:22.04 bash -lc '
             set -euo pipefail
             apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl jq git build-essential pkg-config rustup
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl jq git build-essential pkg-config
+            curl --proto '\''=https'\'' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
             rustup toolchain install 1.88.0 --profile minimal --no-self-update
             export CARGO_INCREMENTAL=0
             export CARGO_PROFILE_DEV_DEBUG=line-tables-only
