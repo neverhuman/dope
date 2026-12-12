@@ -149,6 +149,46 @@ fn main_push_profile_requires_both_source_pr_workflows_and_exact_jobs() {
 }
 
 #[test]
+fn pr_profile_allows_skipped_portable_arm64_only() {
+    let (mut original, pins, mut receipt) = baseline();
+    main_push(&mut original);
+    pr_only(&mut original, &mut receipt);
+    let mut portable_skipped = original.clone();
+    for run in portable_skipped["runs"].as_array_mut().unwrap() {
+        for job in run["jobs"].as_array_mut().unwrap() {
+            if job["name"] == "ci-shard-portable-arm64" {
+                job["conclusion"] = json!("skipped");
+            }
+        }
+    }
+    assert!(evidence::evaluate_preflight(&portable_skipped, &pins, &receipt).is_ok());
+
+    for required_job in [
+        "cpu",
+        "cpu-native",
+        "cpu-compat",
+        "cpu-transfer-paper",
+        "paper-clean",
+        "security",
+        "jankurai-audit",
+    ] {
+        let mut candidate = original.clone();
+        for run in candidate["runs"].as_array_mut().unwrap() {
+            for job in run["jobs"].as_array_mut().unwrap() {
+                if job["name"] == required_job {
+                    job["conclusion"] = json!("skipped");
+                }
+            }
+        }
+        assert_eq!(
+            evidence::evaluate_preflight(&candidate, &pins, &receipt).err(),
+            Some(Refused("checks_not_successful")),
+            "{required_job} skipped must fail closed"
+        );
+    }
+}
+
+#[test]
 fn historical_unrestricted_profile_still_requires_source_push_proof() {
     let (mut candidate, pins, mut receipt) = baseline();
     pr_only(&mut candidate, &mut receipt);

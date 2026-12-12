@@ -26,7 +26,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on:
       group: neverhuman-lan
-      labels: [self-hosted, Linux, X64, lan-ci, ubuntu24]
+      labels: [self-hosted, Linux, X64, lan-ci, ubuntu24, storage-nvme]
     timeout-minutes: 60
     permissions:
       contents: write
