@@ -1,12 +1,17 @@
 # Changelog
 
-## [Unreleased] / 4.0.2 Enterprise Supply-Chain Hygiene
+## [Unreleased] / Engine 4.0.3
+
+- Reserve the next unused patch version for a signed Linux engine build. The immutable `dope-engine-v4.0.2` tag points to `68e7a5a28a`, which still declares 4.0.1. The tag alone does not qualify an engine distribution. Keep verified 4.0.1 installations until a replacement passes release verification.
+- Align the five engine workspace packages and lockfile. No model, format or prediction changes.
+
+## Source changes tagged 4.0.2
 
 - **Dependency advisory remediation (`serde_json` 1.0.157, `rustix` 1.1.6):** refresh `serde_json` to `1.0.157` (`RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`, `RUSTSEC-2026-0659`) and `rustix` to `1.1.6` (`RUSTSEC-2026-0486`) across `Cargo.lock`, `ops/merge_guard/Cargo.lock`, `engine/Cargo.lock`, and `deploy/Cargo.lock` (updating exact pins in `Cargo.toml` and `ops/merge_guard/Cargo.toml` and refreshing frozen `scripts/native-third-party.NOTICE` + `scripts/native-legal.sha256` under pinned Rust `1.88.0`). All four lockfiles pass `cargo audit --no-fetch`.
 - **Supply-chain policy (`deny.toml`):** add root `deny.toml` aligned with VEOX / `JopeDime` license, source, ban, and advisory policy (`cargo deny --locked check advisories bans licenses sources` passes with zero unexplained ignores; documents only the existing `.cargo/audit.toml` MSRV-1.88 mitigation hold for `RUSTSEC-2026-0459` and the informational unmaintained notice `RUSTSEC-2024-0436` on transitive `paste 1.0.15`).
-- **CI runner migration:** move `ci.yml`, `jankurai.yml`, `deployment.yml`, `landmarks.yml`, `shared-levels.yml`, and `engine-release.yml` off `neverhuman-lan` self-hosted runners onto GitHub-hosted `ubuntu-24.04` / `ubuntu-24.04-arm` runners (guarding `apt-get install rustup` when `rustup` is already present; `gpu.yml` remains unchanged for GPU hardware).
+- **CI runner migration.** Schedule Linux jobs on the self-hosted fleet. The portable ARM64 proof requires a separate dispatch.
 - **Coordinated disclosure alignment (`SECURITY.md`):** add VEOX security contact (`security@veox.ai`) alongside GitHub private vulnerability reporting while preserving all existing non-certification, no-SLA/no-bounty, empirical-privacy, and fork-PR boundary caveats.
-- **Downstream pin & signed-release boundary:** `engine/Cargo.toml` (`4.0.1`) is intentionally unchanged in this hygiene PR so signed-release invariants (`docs/release.md`, `docs/signed-engine-release.md`) remain intact until a signed `dope-engine-v4.0.2` tag is explicitly cut. `neverhuman/JopeDime` remains pinned at `dope-engine-v3.0.0`.
+- **Release boundary.** The hygiene changes retained the previous engine package version. Consumers select a verified engine release independently.
 
 ## Engine 4.0.1 - 2026-12-02
 
